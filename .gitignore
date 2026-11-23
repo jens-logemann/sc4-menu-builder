@@ -12,3 +12,8 @@ target/
 tools/sbt-launch.jar
 tools/.sbt-launch.*
 vendor/
+
+# Optional local continuity notes
+/docs/TASK_STATE.md
+/docs/PROJECT_STATE.md
+/docs/conversation-history.md
