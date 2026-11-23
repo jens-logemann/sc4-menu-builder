@@ -22,6 +22,34 @@ The project is preparing its first public alpha. It is useful for real plugin or
 - Restores managed changes on restart and explains pending/current/stale output through Export and Project Health.
 - Writes generated cohort-based Exemplar Patch DBPF output for supported changes without modifying original files.
 
+## A Water Tower Workflow
+
+### Browse a submenu
+
+Select a submenu in the tree to see its entries and their sources. Here, the SimGoober Water Towers submenu contains nine buildings, each listed with its icon and placement source.
+
+![Entries tab showing the Water Tower menu tree and nine buildings in the SimGoober Water Towers submenu](docs/screenshots/browse-menu-entries.png)
+
+### Edit how the submenu appears
+
+Open **Edit Display Resources** to update the submenu button’s name, description, or icon. This example shows a staged rename of the Water Towers button.
+
+![Edit Display Resources dialog showing the staged Water Towers rename, description, and icon controls](docs/screenshots/edit-display-resources.png)
+
+### Build a menu button icon
+
+Choose an image or reuse an existing icon, adjust its crop and scale, and optionally apply an overlay. The preview strip shows the four button states before you use the icon.
+
+![Menu Button Icon Builder showing crop and scale controls, an overlay, and four icon states](docs/screenshots/build-menu-button-icon.png)
+
+### Review changes before writing
+
+The **Export** tab shows a pending move of the Pequot Lakes water tower and a separate display edit. Review the proposed location and output status before selecting **Write DBPF**. The tool writes a generated patch to the configured output folder.
+
+![Export tab showing the pending Pequot Lakes water tower move, the submenu display edit, and the Write DBPF button](docs/screenshots/review-export.png)
+
+The screenshots show artwork from a SimCity 4 installation and its mods, including SimGoober’s Water Towers. See [asset provenance](ASSET_PROVENANCE.md#documentation-screenshots).
+
 ## Safety Model
 
 The tool is designed around generated output rather than direct patching:

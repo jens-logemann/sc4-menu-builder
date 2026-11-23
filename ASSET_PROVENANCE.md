@@ -30,6 +30,10 @@ Regenerate using `./tools/generate-app-icons`. The source and generator are docu
 | User-imported artwork and generated icon strips | Supplied or created through resource-editing workflows; may enter user-requested generated DBPF output. | Rights depend on the input artwork. Conversion or packaging does not change its license. |
 | Executable research dumps and external research inputs | Local ignored `vendor/` material, not application assets. | Keep out of source and release packages. |
 
+## Documentation screenshots
+
+The [README](README.md#a-water-tower-workflow) uses captures of SC4 Menu Builder with an installed SimCity 4 mod collection. The captures illustrate the application interface and show game and mod artwork, including SimGoober’s Water Towers. The depicted game and mod artwork retains its respective ownership and falls outside the project’s MIT grant. The screenshots live in `docs/screenshots/` for documentation. The application JAR and portable ZIP exclude them.
+
 ## Adopted project license
 
 The owner adopted the [MIT license](LICENSE) on 2026-10-01 for project-owned source code, tests, development/build tools, documentation and application artwork, including the icon source and its packaged/runtime derivatives above. Copyright attribution is `Copyright (c) 2026 Jens Logemann`. The grant covers material to the extent the project owner holds the relevant rights; AI artwork provenance does not establish exclusive copyright or third-party clearance.
