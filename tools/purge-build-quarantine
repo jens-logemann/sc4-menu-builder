@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$root_dir/tools/lib/build-recovery.sh"
+quarantine_root="$root_dir/.build-cache/quarantine"
+older_than_days=""
+
+usage() {
+  echo "Usage: tools/purge-build-quarantine [--older-than-days N]" >&2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --older-than-days)
+      shift
+      if [[ $# -eq 0 || ! "$1" =~ ^[0-9]+$ ]]; then
+        usage
+        exit 2
+      fi
+      older_than_days="$1"
+      ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+recovery_initialize
+
+if [[ ! -d "$quarantine_root" ]]; then
+  echo "No build quarantine folder exists."
+  exit 0
+fi
+
+find_args=(-mindepth 1 -maxdepth 1 -type d)
+if [[ -n "$older_than_days" ]]; then
+  find_args+=(-mtime "+$older_than_days")
+fi
+
+# Complete inventory before the first deletion; process substitution hides find failures.
+inventory="$(mktemp "${TMPDIR:-/tmp}/sc4-quarantine-inventory.XXXXXXXX")"
+trap 'rm -f "$inventory"; rmdir "$recovery_lock"' EXIT
+find "$quarantine_root" "${find_args[@]}" -print0 > "$inventory" || recovery_fail "quarantine inventory failed"
+found=0
+while IFS= read -r -d '' target; do
+  [[ "${target%/*}" == "$quarantine_root" ]] || recovery_fail "unexpected inventory path"
+  if ! recovery_owned "$target"; then
+    echo "Preserving unmarked quarantine folder: ${target#$root_dir/}"
+    continue
+  fi
+  recovery_directory "$quarantine_root"
+  recovery_directory "$target"
+  recovery_owned "$target" || recovery_fail "quarantine ownership changed"
+  found=1
+  echo "Deleting quarantined build artifact: ${target#$root_dir/}"
+  rm -rf -- "$target"
+done < "$inventory"
+if [[ "$found" == 0 ]]; then
+  echo "No owned quarantines match the requested age policy."
+fi

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+SBT_VERSION="1.12.11"
+SBT_LAUNCH_SHA256="b4c0c55d68f11b1510d884641cb1b1456191dac40ddc958bf86c825adc344e16"
+SBT_LAUNCH_JAR="$ROOT_DIR/tools/sbt-launch.jar"
+
+java_args=(
+  -Dsbt.server.autostart=false
+  -Dsbt.server.forcestart=true
+  -Dsbt.global.base="$ROOT_DIR/.build-cache/sbt-global"
+  -Dsbt.boot.directory="$ROOT_DIR/.build-cache/sbt-boot"
+  -Dsbt.ivy.home="$ROOT_DIR/.build-cache/ivy2"
+  -Dsbt.coursier.home="$ROOT_DIR/.build-cache/coursier"
+  -Duser.home="$ROOT_DIR/.build-cache/home"
+)
+sbt_args=()
+
+for arg in "$@"; do
+  if [[ "$arg" == "-J" ]]; then
+    echo "Invalid sbt JVM argument: -J requires an argument suffix, for example -J-Xmx2G." >&2
+    exit 1
+  elif [[ "$arg" == -J* ]]; then
+    java_args+=("${arg:2}")
+  else
+    sbt_args+=("$arg")
+  fi
+done
+
+if ! command -v java >/dev/null 2>&1 || ! command -v javac >/dev/null 2>&1; then
+  echo "Install JDK 25 or newer and put java and javac on PATH." >&2
+  exit 1
+fi
+if ! java_version=$(java -version 2>&1); then
+  echo "Could not run Java. Install JDK 25 or newer and put java and javac on PATH." >&2
+  exit 1
+fi
+java_major=$(printf '%s\n' "$java_version" | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1)
+if [[ ! "$java_major" =~ ^[0-9]+$ ]] || [ "$java_major" -lt 25 ]; then
+  echo "SC4 Menu Builder requires JDK 25 or newer on PATH." >&2
+  exit 1
+fi
+
+if [ "$(sed -n 's/^sbt.version=//p' "$ROOT_DIR/project/build.properties")" != "$SBT_VERSION" ] ||
+   [ "$(sed -n 's/^sbt.version=//p' "$ROOT_DIR/src/main/resources/ch/jevans/sc4menu/app.properties")" != "$SBT_VERSION" ]; then
+  echo "sbt version pins disagree; update tools/sbt and its checksum together with project/app metadata." >&2
+  exit 1
+fi
+
+launcher_hash() {
+  local result
+  if command -v sha256sum >/dev/null 2>&1; then
+    result=$(sha256sum "$1")
+  elif command -v shasum >/dev/null 2>&1; then
+    result=$(shasum -a 256 "$1")
+  else
+    echo "SHA-256 verification requires sha256sum or shasum." >&2
+    return 1
+  fi
+  printf '%s\n' "${result%% *}"
+}
+
+verify_launcher() {
+  if [ "$(launcher_hash "$1")" != "$SBT_LAUNCH_SHA256" ]; then
+    echo "sbt launcher checksum mismatch: $1" >&2
+    echo "Expected SHA-256: $SBT_LAUNCH_SHA256" >&2
+    return 1
+  fi
+}
+
+if [ -e "$SBT_LAUNCH_JAR" ] || [ -L "$SBT_LAUNCH_JAR" ]; then
+  if ! verify_launcher "$SBT_LAUNCH_JAR"; then
+    echo "Move the invalid launcher aside, then rerun ./tools/sbt to download the pinned version." >&2
+    exit 1
+  fi
+else
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "First build requires curl to download the pinned sbt launcher." >&2
+    exit 1
+  fi
+  # Unique sibling + verified atomic install: interrupted or concurrent downloads cannot publish partial bytes.
+  launcher_temp=$(mktemp "$ROOT_DIR/tools/.sbt-launch.XXXXXX")
+  trap 'rm -f -- "$launcher_temp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  launcher_url="https://repo.maven.apache.org/maven2/org/scala-sbt/sbt-launch/$SBT_VERSION/sbt-launch-$SBT_VERSION.jar"
+  echo "Downloading sbt $SBT_VERSION launcher from Maven Central..." >&2
+  if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --max-time 120 --output "$launcher_temp" "$launcher_url"; then
+    echo "Launcher download failed. Check network access, or supply the pinned JAR at $SBT_LAUNCH_JAR." >&2
+    exit 1
+  fi
+  verify_launcher "$launcher_temp"
+  mv -f -- "$launcher_temp" "$SBT_LAUNCH_JAR"
+  trap - EXIT INT TERM
+fi
+
+exec java \
+  "${java_args[@]}" \
+  -jar "$SBT_LAUNCH_JAR" "${sbt_args[@]}"

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SOURCE_HOME="${SC4_MENU_BUILDER_SOURCE_HOME:-$ROOT_DIR}"
+SOURCE_SETTINGS="$SOURCE_HOME/config/settings.properties"
+SCENARIO="${SC4_MENU_BUILDER_COLD_SCENARIO:-snapshot}"
+
+for argument in "$@" "$SCENARIO"; do
+  if [[ "$argument" == *$'\n'* || "$argument" == *$'\r'* ]]; then
+    echo "cold-start-benchmark arguments must not contain line breaks." >&2
+    exit 2
+  fi
+done
+
+# A caller-selected home is a parent, never a settings/cache destination to overwrite.
+if [[ -n "${SC4_MENU_BUILDER_COLD_HOME:-}" ]]; then
+  mkdir -p -- "$SC4_MENU_BUILDER_COLD_HOME"
+  cold_parent="$(cd -- "$SC4_MENU_BUILDER_COLD_HOME" && pwd -P)"
+  COLD_HOME="$(mktemp -d "$cold_parent/sc4-menu-builder-cold.XXXXXX")"
+else
+  COLD_HOME="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-cold.XXXXXX")"
+fi
+COLD_HOME="$(cd -- "$COLD_HOME" && pwd -P)"
+
+mkdir -p "$COLD_HOME/config"
+if [[ -f "$SOURCE_SETTINGS" ]]; then
+  cp -- "$SOURCE_SETTINGS" "$COLD_HOME/config/settings.properties"
+else
+  echo "No settings file found at $SOURCE_SETTINGS; using built-in default paths." >&2
+fi
+
+echo "Cold-cache app home (retained): $COLD_HOME" >&2
+echo "Scenario: $SCENARIO" >&2
+echo "For a warm follow-up, run tools/sbt with SC4_MENU_BUILDER_HOME set to this exact home and --use-cached-manifest." >&2
+
+cd -- "$ROOT_DIR"
+source "$ROOT_DIR/tools/lib/sbt-cli.sh"
+sc4_run_main "$ROOT_DIR" "$COLD_HOME" ch.jevans.sc4menu.ui.PerformanceScenarioCli \
+  "--scenario=$SCENARIO" --force-plugin-scan --progress "$@"

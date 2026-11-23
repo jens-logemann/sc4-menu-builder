@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+if [[ "$#" != 1 || ! -f "$1" ]]; then
+  echo "Usage: tools/verify-third-party-notices <application-jar>" >&2
+  exit 2
+fi
+jar="$1"
+if [[ ! -s LICENSE || ! -s THIRD_PARTY_NOTICES.md || ! -s licenses/third-party/artifacts.tsv ]]; then
+  echo "Missing project license, third-party notice sources or dependency inventory." >&2
+  exit 1
+fi
+tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/sc4-notices-verify.XXXXXX")"
+trap 'rm -rf "$tmp_root"' EXIT
+
+sources=(LICENSE THIRD_PARTY_NOTICES.md)
+find licenses/third-party -type f | sort > "$tmp_root/sources"
+while IFS= read -r source; do sources+=("$source"); done < "$tmp_root/sources"
+for source in "${sources[@]}"; do
+  printf 'META-INF/sc4-menu-builder/%s\n' "$source"
+done | sort > "$tmp_root/expected"
+unzip -Z1 "$jar" | awk '/^META-INF\/sc4-menu-builder\// && !/\/$/' | sort > "$tmp_root/actual"
+if ! diff -u "$tmp_root/expected" "$tmp_root/actual"; then
+  echo "Embedded notice payload does not match the exact source inventory." >&2
+  exit 1
+fi
+for source in "${sources[@]}"; do
+  entry="META-INF/sc4-menu-builder/$source"
+  if ! unzip -p "$jar" "$entry" > "$tmp_root/entry" || ! cmp -s "$source" "$tmp_root/entry"; then
+    echo "Missing or modified license/notice in JAR: $entry" >&2
+    exit 1
+  fi
+done
+echo "Verified ${#sources[@]} project/third-party license, notice and inventory files in JAR."

@@ -1,0 +1,3 @@
+# path<TAB>exact old expression<TAB>replacement (one occurrence required)
+scdbpf/Exemplar.scala	SortedMap.newBuilder[UInt, PropList](ordering)	SortedMap.newBuilder[UInt, PropList](using ordering)
+scdbpf/Exemplar.scala	SortedMap.empty[UInt, PropList](ordering)	SortedMap.empty[UInt, PropList](using ordering)

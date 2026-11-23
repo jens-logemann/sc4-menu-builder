@@ -1,0 +1,9 @@
+# filename	SHA-256	required license/notice files (comma-separated)
+flatlaf-3.6.2.jar	32c79dee6d51341a3f8603598415841b4461fe535de2c34bcc8ee40e91e72267	apache-2.0.txt,flatlaf-minimal-json-MIT.txt
+jsquish-2.1.0.jar	80f9618d2c79f9109e9123df912e554a6180ed073338c197c1950ec11132113d	jsquish-BSD.txt,jsquish-MIT.txt
+scala-unsigned_2.13-0.2.0.jar	13201e6145126701a2b834d3e39fa4e8171175e70b7429ffed27eab2524b77c9	scala-unsigned-BSD.txt
+parboiled-core-1.3.1.jar	0774bd58aee27d92fa2c0b38041231f839af313ea7eb91a690774b198417451d	apache-2.0.txt,parboiled-Base64-BSD.txt
+parboiled-scala_2.13-1.3.1.jar	e70967ce19583217c663fd7879a4879127dbeb83f252e0211d3bb23b484330a4	apache-2.0.txt
+scala-collection-compat_3-2.9.0.jar	5d5512c82442db9214f292dbe9584d5c38742e0ff613550a80159d9d472a4b1c	apache-2.0.txt,scala-collection-compat-NOTICE.txt
+scala-library-3.8.2.jar	e2130a986459559b0a53a45d070c7eb08f804aed96662cfbfa7494385d0a3ebf	apache-2.0.txt,scala-NOTICE.md
+scala3-library_3-3.8.2.jar	d020be4efa659ea344e2f190e7bf0aa17fc76344a732d2bed6a0d32aee3ec1cd	apache-2.0.txt,scala-NOTICE.md

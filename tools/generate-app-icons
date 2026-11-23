@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+generator_source="$repo_root/tools/icon-generator/AppIconGenerator.java"
+
+if [[ ! -f "$generator_source" ]]; then
+  echo "Cannot generate app icons: missing $generator_source." >&2
+  exit 1
+fi
+
+build_dir="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-icon-generator.XXXXXX")"
+trap 'rm -rf -- "$build_dir"' EXIT
+
+javac -d "$build_dir" "$generator_source"
+java -Djava.awt.headless=true -cp "$build_dir" AppIconGenerator "$repo_root"

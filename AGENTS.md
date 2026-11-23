@@ -1,0 +1,61 @@
+# SC4 Menu Builder contributor guidance
+
+## Stack and domain
+
+- Java 25 or newer, Scala 3.8.x, Swing/FlatLaf and sbt through `./tools/sbt`.
+- Domain inputs include DBPF, exemplars/cohorts, TGI, LTEXT/PNG, Occupant Groups and Misc Catalog. Resolve cohort inheritance where possible while preserving raw properties for inspection.
+- Use the retained [architecture](docs/architecture.md), [placement research](docs/sc4-menu-placement-research.md) and [export semantics](docs/sc4-export-semantics-review.md). Research uncertain native behavior; do not infer game semantics from UI appearance or synthetic tests alone.
+
+## Changes and checkpoints
+
+- Prefer the smallest correct change. Retire code, tests, comments and documentation made misleading by that change.
+- Follow existing models/utilities; broader refactors outside the agreed scope need approval unless required for correctness.
+- Preserve unrelated user changes. Stop if ownership or overlapping edits are ambiguous.
+- Use LF and spaces for Scala indentation.
+- Keep implementation slices independently reviewable and verified. Inspect the complete selected diff and `git diff --check` before a focused commit; use the established repository identity and explicit owned paths.
+- Do not commit settings, logs, caches, generated build output or external game/mod data. Do not rewrite history, amend another author's commits, push or publish without explicit authority.
+- Report completed work, checks, concrete limits and the next action. Maintain concise recovery notes for long work without making builds depend on private handoff files.
+- Use bounded read-only reviews when useful; the integrator owns design, edits, verification and commits. Optional presets live under `.codex/agents/`. Do not delegate work that blocks the next local step or allow reviewers to modify owned implementation files.
+
+## Code quality and performance
+
+- Optimize for correctness, maintainability and performance. Consult [maintainability](docs/code-maintainability.md).
+- `MainApp.scala` is the composition boundary. Prefer a focused panel/controller/model/worker for substantial new behavior; roughly 50 added lines there warrants extraction or an explicit justification.
+- Unify behavior duplicated across shortcuts, popups, drag/drop, renderers and refresh paths.
+- Domain/config/cache/indexing code must not depend on Swing. Keep DBPF/cache/menu computation off the EDT and publication/component updates on the EDT.
+- Capture workspace/project/draft authority before a queue or modal dialog. Stale completion must not mutate newer UI state. Release only the captured busy/admission ownership; physically admitted saves may complete and must retain their actual outcome.
+- Use typed models for TGIs, resource kinds, assignments, relationships and edit intent.
+- Treat corrupt or partially readable mods as expected inputs: report diagnostics and continue where safe.
+- Name expected scale when changing startup/indexing, projections, export/Health, resource IO or refresh. Avoid whole-snapshot rebuilds without justification. Use [performance verification](docs/performance.md) and [cache strategy](docs/plugin-indexing-cache-strategy.md); benchmark changed work or explain why existing evidence applies.
+- User-facing strings in migrated surfaces use `I18n`/ResourceBundle. Preserve supported language keys; logs may remain English unless surfaced in the UI. See [internationalization](docs/internationalization.md).
+
+## SC4 and data safety
+
+- Never overwrite original plugin/core exemplars. Generated assignments use cohort-based Exemplar Patch output; existing submenu references to not-installed TGIs remain valid and are preserved/labeled.
+- Track overwritten, blocked, orphaned, disabled and not-installed entries for inspection.
+- Recognize `.dat.disabled`, `.SC4Lot.disabled`, `.SC4Desc.disabled` and `.SC4Model.disabled` files. Disabled-file changes remain soft until guarded file-save support exists.
+- Existing button DATs can contain exemplars, LTEXT and PNG resources; preserve or intentionally regenerate required resources.
+- Entry reorder writes signed SC4 Item Order values, not row ordinals. Flora placement expands its click-cycle; order patches target the visible representative only.
+- Review path traversal, unsafe deletion, temporary files, corrupt DBPF handling, command execution and external writes.
+- Do not modify configured Plugins, game/core/canonical source or mounted data except an explicitly requested generated-output operation.
+- Resolve runtime settings/cache/logs through `AppPaths`, not cwd-dependent paths. Supplied portable launchers place runtime state beside the extracted JAR.
+- Preserve component licenses/notices and source-overlay ancestry when changing dependencies; project MIT terms do not replace bundled component terms.
+
+## Verification
+
+- Start with affected behavioral contracts, then run the standard sequential isolated headless suite: `./tools/sbt test`.
+- Add meaningful tests for established behavior and interaction sequences; use synthetic inputs rather than private game/mod fixtures. See [testing](docs/testing.md).
+- Wait for the exact build/test process to exit, inspect its result and fix concrete failures. Do not rerun unchanged gates solely to increase counts.
+- Source launch checks use `./start.sh`; stop the owned app before finishing. The launcher does not automatically clean build/cache/log state; use explicit guarded recovery when needed.
+- Separate machine contracts/source construction from exact-package physical desktop and in-game acceptance. Record unrun checks as pending.
+- For release work follow [packaging](docs/packaging-plan.md), [workflow coverage](docs/release-workflow-test-coverage.md) and the [smoke checklist](docs/release-smoke-checklist.md).
+
+## Guide map
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): build, verification and contribution workflow.
+- [Architecture](docs/architecture.md): ownership, threading, persistence and runtime paths.
+- [Managed state](docs/managed-project-state.md) and [edit workflow](docs/menu-edit-workflow.md): semantic intent, overlays, undo and output.
+- [Resource editing](docs/resource-editing-foundation.md) and [icon composition](docs/icon-builder-plan.md): resource ownership and icon workflow.
+- [Managed draft invariants](docs/managed-edit-export-invariants.md): replay and output contracts.
+- [INSTALLATION.md](INSTALLATION.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md): user setup and current alpha scope.
+- [Source overlay](fork/scdbpf/UPSTREAM.md): pinned upstream, replacement files and update verification.

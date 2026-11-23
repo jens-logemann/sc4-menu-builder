@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+cd "$repo_root"
+
+write_checksum=0
+zip_path=""
+for arg in "$@"; do
+  case "$arg" in
+    --write-checksum)
+      write_checksum=1
+      ;;
+    -*)
+      echo "Unknown argument: $arg" >&2
+      exit 2
+      ;;
+    *)
+      if [[ -n "$zip_path" ]]; then
+        echo "Usage: tools/verify-release-zip [--write-checksum] [zip-path]" >&2
+        exit 2
+      fi
+      zip_path="$arg"
+      ;;
+  esac
+done
+
+metadata_file="src/main/resources/ch/jevans/sc4menu/app.properties"
+app_version="$(sed -n 's/^app.version=//p' "$metadata_file" | tail -n 1)"
+zip_path="${zip_path:-dist/SC4 Menu Builder-${app_version}.zip}"
+
+if [[ -z "$app_version" || ! -f "$zip_path" ]]; then
+  echo "Cannot verify release ZIP: version metadata or archive is missing." >&2
+  exit 1
+fi
+grep -F "Current release version: \`$app_version\`." README.md >/dev/null
+grep -Fx "# SC4 Menu Builder $app_version Release Notes" RELEASE_NOTES.md >/dev/null
+grep -F "Artifact: \`SC4 Menu Builder-$app_version.zip\`" RELEASE_NOTES.md >/dev/null
+if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+  echo "Cannot verify a release candidate from a dirty worktree." >&2
+  exit 1
+fi
+
+for command in unzip cmp sort diff grep awk tr; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    echo "Cannot verify release ZIP: missing command $command." >&2
+    exit 1
+  fi
+done
+
+tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-verify.XXXXXX")"
+trap 'rm -rf "$tmp_root"' EXIT
+expected_entries="$tmp_root/expected.txt"
+actual_entries="$tmp_root/actual.txt"
+manifest="$tmp_root/manifest.txt"
+jar_entries="$tmp_root/jar-entries.txt"
+
+cat > "$expected_entries" <<EOF
+SC4 Menu Builder/
+SC4 Menu Builder/INSTALLATION.md
+SC4 Menu Builder/LICENSE
+SC4 Menu Builder/RELEASE_NOTES.md
+SC4 Menu Builder/THIRD_PARTY_NOTICES.md
+SC4 Menu Builder/licenses/
+SC4 Menu Builder/licenses/third-party/
+SC4 Menu Builder/icons/
+SC4 Menu Builder/icons/sc4-menu-builder-512.png
+SC4 Menu Builder/sc4-menu-builder.jar
+SC4 Menu Builder/start.command
+SC4 Menu Builder/start.sh
+SC4 Menu Builder/start.vbs
+EOF
+while IFS= read -r source; do
+  printf 'SC4 Menu Builder/%s\n' "$source" >> "$expected_entries"
+done < <(find licenses/third-party -type f | sort)
+
+unzip -tq "$zip_path" >/dev/null
+unzip -Z1 "$zip_path" | sort > "$actual_entries"
+sort -o "$expected_entries" "$expected_entries"
+if ! diff -u "$expected_entries" "$actual_entries"; then
+  echo "Release ZIP payload does not match the exact allowlist." >&2
+  exit 1
+fi
+
+unzip -q "$zip_path" -d "$tmp_root/extracted"
+release_root="$tmp_root/extracted/SC4 Menu Builder"
+jar="$release_root/sc4-menu-builder.jar"
+
+cmp -s LICENSE "$release_root/LICENSE"
+cmp -s INSTALLATION.md "$release_root/INSTALLATION.md"
+cmp -s RELEASE_NOTES.md "$release_root/RELEASE_NOTES.md"
+cmp -s THIRD_PARTY_NOTICES.md "$release_root/THIRD_PARTY_NOTICES.md"
+while IFS= read -r source; do
+  cmp -s "$source" "$release_root/$source"
+done < <(find licenses/third-party -type f | sort)
+./tools/verify-third-party-notices "$jar"
+cmp -s packaging/icons/png/sc4-menu-builder-512.png "$release_root/icons/sc4-menu-builder-512.png"
+
+unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' > "$manifest"
+unzip -Z1 "$jar" > "$jar_entries"
+grep -Fx "Main-Class: ch.jevans.sc4menu.ui.MainApp" "$manifest" >/dev/null
+grep -Fx "Implementation-Version: $app_version" "$manifest" >/dev/null
+grep -Fx "Implementation-Vendor: ch.jevans" "$manifest" >/dev/null
+grep -Fx "ch/jevans/sc4menu/ui/MainApp.class" "$jar_entries" >/dev/null
+if ! awk '
+  /\.class$/ {
+    path = $0
+    sub(/^META-INF\/versions\/[0-9]+\//, "", path)
+    if (path !~ /^(ch\/jevans\/sc4menu\/|scala\/|com\/formdev\/flatlaf\/|org\/parboiled\/|io\/github\/memo33\/(scdbpf|jsquish|passera)\/)/) {
+      print "Release JAR contains an unapproved class package: " $0 > "/dev/stderr"
+      failed = 1
+    }
+  }
+  END { exit failed }
+' "$jar_entries"; then
+  exit 1
+fi
+
+grep -F -- '-Dsc4.menu.builder.home=$script_dir' "$release_root/start.sh" >/dev/null
+grep -F -- '-Dsc4.menu.builder.home=$script_dir' "$release_root/start.command" >/dev/null
+grep -F -- '"-Dsc4.menu.builder.home=" & scriptDir' "$release_root/start.vbs" >/dev/null
+
+if command -v shasum >/dev/null 2>&1; then
+  checksum="$(shasum -a 256 "$zip_path" | awk '{print $1}')"
+elif command -v sha256sum >/dev/null 2>&1; then
+  checksum="$(sha256sum "$zip_path" | awk '{print $1}')"
+else
+  echo "Cannot verify release ZIP: no SHA-256 command is available." >&2
+  exit 1
+fi
+
+if [[ "$write_checksum" -eq 1 ]]; then
+  printf '%s  %s\n' "$checksum" "$(basename "$zip_path")" > "$zip_path.sha256"
+fi
+
+echo "Release ZIP verified:"
+echo "  Version: $app_version"
+echo "  Commit: $(git rev-parse HEAD)"
+echo "  SHA-256: $checksum"
+echo "  Archive: $zip_path"
+if [[ "$write_checksum" -eq 1 ]]; then
+  echo "  Checksum: $zip_path.sha256"
+fi

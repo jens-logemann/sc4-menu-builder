@@ -1,0 +1,46 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Test, verify source overlay and assemble
+        run: ./tools/sbt test verifyScdbpfSources assembly
+      - name: Verify launcher bootstrap contracts
+        run: python3 tools/tests/test-sbt-bootstrap.py tools/sbt-launch.jar
+      - name: Verify contributor wrapper contracts
+        shell: bash
+        run: |
+          python3 tools/tests/test-icon-generator.py
+          python3 tools/tests/test-perf-check.py
+          python3 tools/tests/test-cold-benchmark.py
+          python3 tools/tests/test-build-recovery.py
+      - name: Verify packaging contracts
+        shell: bash
+        run: |
+          app_version=$(sed -n 's/^app.version=//p' src/main/resources/ch/jevans/sc4menu/app.properties)
+          python3 tools/tests/test-third-party-packaging.py "dist/sc4-menu-builder-${app_version}.jar"

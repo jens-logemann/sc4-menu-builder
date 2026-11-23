@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$root_dir/tools/lib/build-recovery.sh"
+purge_quarantine=0
+
+for argument in "$@"; do
+  case "$argument" in
+    --purge-quarantine)
+      purge_quarantine=1
+      ;;
+    *)
+      echo "Unknown rebuild option: $argument" >&2
+      echo "Usage: tools/rebuild [--purge-quarantine]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$purge_quarantine" == "1" ]]; then
+  "$root_dir/tools/purge-build-quarantine"
+fi
+
+recovery_initialize
+quarantine_root="$root_dir/.build-cache/quarantine"
+# Validate every source before moving any of them.
+for relative in "target/task-temp-directory" "target/bg-jobs"; do
+  recovery_directory "$root_dir/$relative"
+done
+quarantine_dir=""
+for relative in "target/task-temp-directory" "target/bg-jobs"; do
+  source_path="$root_dir/$relative"
+  if [[ -d "$source_path" ]]; then
+    if [[ -z "$quarantine_dir" ]]; then
+      mkdir -p "$quarantine_root"
+      quarantine_dir="$(mktemp -d "$quarantine_root/rebuild-XXXXXXXX")"
+      printf '%s\n' 'SC4 Menu Builder build quarantine v1' > "$quarantine_dir/.sc4-build-quarantine"
+    fi
+    recovery_directory "$source_path"
+    mv "$source_path" "$quarantine_dir/${relative##*/}"
+    echo "Moved stale sbt temp tree: $relative"
+  fi
+done
+if [[ -n "$quarantine_dir" ]]; then
+  echo "Quarantined stale sbt temp trees under: $quarantine_dir"
+  echo "Remove owned quarantines later with tools/purge-build-quarantine."
+fi
+cd -- "$root_dir"
+# Hold the recovery lease until the foreground build exits, including failures.
+"$root_dir/tools/sbt" clean compile

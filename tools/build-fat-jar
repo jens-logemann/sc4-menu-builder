@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+cd "$repo_root"
+
+if [[ ! -x "./tools/sbt" ]]; then
+  echo "Cannot build SC4 Menu Builder: ./tools/sbt is missing or not executable." >&2
+  exit 1
+fi
+
+metadata_file="src/main/resources/ch/jevans/sc4menu/app.properties"
+if [[ ! -f "$metadata_file" ]]; then
+  echo "Cannot build SC4 Menu Builder: missing $metadata_file." >&2
+  exit 1
+fi
+
+app_version="$(sed -n 's/^app.version=//p' "$metadata_file" | tail -n 1)"
+if [[ -z "$app_version" ]]; then
+  echo "Cannot build SC4 Menu Builder: app.version is missing in $metadata_file." >&2
+  exit 1
+fi
+
+assembly_jar="dist/sc4-menu-builder-${app_version}.jar"
+release_jar="dist/sc4-menu-builder.jar"
+release_icon_source="packaging/icons/png/sc4-menu-builder-512.png"
+release_icon="dist/icons/sc4-menu-builder-512.png"
+release_installation_source="INSTALLATION.md"
+release_installation="dist/INSTALLATION.md"
+release_notes_source="RELEASE_NOTES.md"
+release_notes="dist/RELEASE_NOTES.md"
+release_start_sh="dist/start.sh"
+release_start_command="dist/start.command"
+release_start_vbs="dist/start.vbs"
+release_zip_path=""
+release_staging_root=""
+test_home=""
+
+sbt_args=(-Dsbt.supershell=false)
+
+cleanup_release_staging() {
+  if [[ -n "$release_staging_root" && -d "$release_staging_root" ]]; then
+    rm -rf "$release_staging_root"
+  fi
+}
+
+cleanup_test_home() {
+  if [[ -n "$test_home" && -d "$test_home" ]]; then
+    rm -rf "$test_home"
+  fi
+}
+
+cleanup() {
+  cleanup_release_staging
+  cleanup_test_home
+}
+trap cleanup EXIT
+
+clean_dist_cruft() {
+  if [[ -d "dist" ]]; then
+    find "dist" -maxdepth 1 -type f \
+      \( \
+        -name ".DS_Store" \
+        -o -name "* [0-9].*" \
+        -o -name "* [0-9][0-9].*" \
+        -o -name "* [0-9][0-9][0-9].*" \
+      \) -exec rm -f {} +
+  fi
+}
+
+with_headless_java_options() {
+  if [[ -n "${JAVA_TOOL_OPTIONS:-}" ]]; then
+    JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Djava.awt.headless=true" "$@"
+  else
+    JAVA_TOOL_OPTIONS="-Djava.awt.headless=true" "$@"
+  fi
+}
+
+create_release_zip() {
+  if ! command -v zip >/dev/null 2>&1; then
+    echo "Cannot create release ZIP: the zip command is not available." >&2
+    exit 1
+  fi
+
+  local output_dir="${SC4_MENU_BUILDER_ZIP_OUTPUT_DIR:-dist}"
+  mkdir -p "$output_dir"
+  local output_dir_abs
+  output_dir_abs="$(cd "$output_dir" && pwd)"
+
+  local release_folder_name="SC4 Menu Builder"
+  local release_zip_name="SC4 Menu Builder-${app_version}.zip"
+  local zip_path="$output_dir_abs/$release_zip_name"
+
+  release_staging_root="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-release.XXXXXX")"
+  local release_staging_folder="$release_staging_root/$release_folder_name"
+  mkdir -p "$release_staging_folder"
+
+  cp -f "$release_jar" "$release_start_sh" "$release_start_command" "$release_start_vbs" "$release_staging_folder/"
+  cp -f "$release_installation" "$release_notes" "$release_staging_folder/"
+  cp -f "dist/LICENSE" "dist/THIRD_PARTY_NOTICES.md" "$release_staging_folder/"
+  cp -R "dist/licenses" "$release_staging_folder/licenses"
+  cp -R "dist/icons" "$release_staging_folder/icons"
+
+  rm -f "$zip_path"
+  (cd "$release_staging_root" && zip -qr "$zip_path" "$release_folder_name")
+  cleanup_release_staging
+  release_staging_root=""
+
+  release_zip_path="$zip_path"
+}
+
+clean_dist_cruft
+
+for required_source in \
+  "$release_icon_source" \
+  "$release_installation_source" \
+  "LICENSE" \
+  "THIRD_PARTY_NOTICES.md" \
+  "licenses/third-party/artifacts.tsv" \
+  "$release_notes_source"; do
+  if [[ ! -f "$required_source" ]]; then
+    echo "Cannot build SC4 Menu Builder: missing release payload source $required_source." >&2
+    exit 1
+  fi
+done
+
+if [[ "${SC4_MENU_BUILDER_SKIP_TESTS:-0}" == "1" ]]; then
+  echo "Skipping tests because SC4_MENU_BUILDER_SKIP_TESTS=1."
+  ./tools/sbt "${sbt_args[@]}" assembly
+else
+  echo "Running sequential headless tests and building fat JAR..."
+  test_home="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-tests.XXXXXX")"
+  SC4_MENU_BUILDER_HOME="$test_home" \
+    with_headless_java_options ./tools/sbt "${sbt_args[@]}" test assembly
+  cleanup_test_home
+  test_home=""
+fi
+
+if [[ ! -f "$assembly_jar" ]]; then
+  echo "Expected fat JAR was not created: $assembly_jar" >&2
+  exit 1
+fi
+
+for extra_jar in dist/sc4-menu-builder-*.jar; do
+  [[ -e "$extra_jar" ]] || continue
+  [[ "$extra_jar" == "$assembly_jar" ]] && continue
+  rm -f "$extra_jar"
+done
+mv -f "$assembly_jar" "$release_jar"
+./tools/verify-third-party-notices "$release_jar"
+
+cp -f LICENSE dist/LICENSE
+cp -f THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+# Replace only this owned output subtree so dependency upgrades cannot leave stale notices.
+if [[ -L dist/licenses || -L dist/licenses/third-party ]]; then
+  echo "Refusing to replace a symlinked distribution license directory." >&2
+  exit 1
+fi
+rm -rf dist/licenses/third-party
+mkdir -p dist/licenses
+cp -R licenses/third-party dist/licenses/third-party
+
+mkdir -p dist/icons
+cp -f "$release_icon_source" "$release_icon"
+cp -f "$release_installation_source" "$release_installation"
+cp -f "$release_notes_source" "$release_notes"
+
+cat > "$release_start_sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="\$(cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+jar="\$script_dir/sc4-menu-builder.jar"
+java_args=("-Dsc4.menu.builder.home=\$script_dir")
+
+if [[ "\$(uname -s)" == "Darwin" ]]; then
+  icon_path="\$script_dir/icons/sc4-menu-builder-512.png"
+  java_args+=("-Xdock:name=SC4 Menu Builder")
+  if [[ -f "\$icon_path" ]]; then
+    java_args+=("-Xdock:icon=\$icon_path")
+  fi
+fi
+
+exec java "\${java_args[@]}" -jar "\$jar" "\$@"
+SCRIPT
+chmod +x "$release_start_sh"
+cp -f "$release_start_sh" "$release_start_command"
+chmod +x "$release_start_command"
+
+rm -f "dist/start.bat"
+
+cat > "$release_start_vbs" <<'SCRIPT'
+Option Explicit
+
+Dim shell, fso, scriptDir, jarPath, command, index
+Set shell = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+jarPath = fso.BuildPath(scriptDir, "sc4-menu-builder.jar")
+
+If Not fso.FileExists(jarPath) Then
+  MsgBox "Cannot find sc4-menu-builder.jar next to start.vbs." & vbCrLf & vbCrLf & _
+    "Keep the SC4 Menu Builder files together in the same folder.", _
+    vbCritical, "SC4 Menu Builder"
+  WScript.Quit 1
+End If
+
+command = "javaw.exe " & Quote("-Dsc4.menu.builder.home=" & scriptDir) & " -jar " & Quote(jarPath)
+For index = 0 To WScript.Arguments.Count - 1
+  command = command & " " & Quote(WScript.Arguments(index))
+Next
+
+On Error Resume Next
+shell.Run command, 0, False
+If Err.Number <> 0 Then
+  MsgBox "Could not start SC4 Menu Builder with javaw.exe." & vbCrLf & vbCrLf & _
+    "Install Java 25 from Adoptium and make sure Java is available on PATH." & vbCrLf & _
+    "Details: " & Err.Description, _
+    vbCritical, "SC4 Menu Builder"
+  WScript.Quit 1
+End If
+
+Function Quote(value)
+  Quote = """" & Replace(CStr(value), """", """""") & """"
+End Function
+SCRIPT
+
+if [[ "${SC4_MENU_BUILDER_CREATE_ZIP:-0}" == "1" ]]; then
+  create_release_zip
+  if [[ ! -x "./tools/verify-release-zip" ]]; then
+    echo "Cannot verify release ZIP: ./tools/verify-release-zip is missing or not executable." >&2
+    exit 1
+  fi
+  ./tools/verify-release-zip --write-checksum "$release_zip_path"
+fi
+
+echo
+echo "Fat JAR built successfully:"
+echo "  Version: $app_version"
+echo "  $release_jar"
+echo "  $release_start_sh"
+echo "  $release_start_command"
+echo "  $release_start_vbs"
+if [[ -f "$release_installation" ]]; then
+  echo "  $release_installation"
+fi
+if [[ -f "$release_notes" ]]; then
+  echo "  $release_notes"
+fi
+if [[ -n "$release_zip_path" ]]; then
+  echo "  $release_zip_path"
+fi
+echo
+echo "Run with:"
+echo "  ./dist/start.sh"
+echo "  dist\\start.vbs (Windows)"

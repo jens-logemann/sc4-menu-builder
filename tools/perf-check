@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROFILE="synthetic-smoke"
+for arg in "$@"; do
+  if [[ "$arg" == *$'\n'* || "$arg" == *$'\r'* ]]; then
+    echo "perf-check arguments must not contain line breaks." >&2
+    exit 2
+  fi
+  case "$arg" in
+    --profile=*)
+      PROFILE="${arg#*=}"
+      ;;
+  esac
+done
+
+ROOT=""
+KEEP="false"
+case "$PROFILE" in
+  synthetic-smoke)
+    PACKAGES="24"
+    ENTRIES_PER_PACKAGE="24"
+    MENUS="4"
+    MESSY="false"
+    SCENARIOS="tree,selected-menu,export-preview"
+    COLD_MAX_WALL_MS="30000"
+    WARM_MAX_WALL_MS="15000"
+    COLD_SNAPSHOT_SPAN_MS="10000"
+    COLD_SELECTED_SPAN_MS="10000"
+    COLD_ALL_ENTRIES_SPAN_MS="20000"
+    COLD_RESTORED_STARTUP_SPAN_MS="15000"
+    COLD_DRAFT_MOVE_SPAN_MS="15000"
+    WARM_SNAPSHOT_SPAN_MS="5000"
+    WARM_PLUGIN_GRAPH_SPAN_MS="5000"
+    WARM_SELECTED_SPAN_MS="5000"
+    WARM_ALL_ENTRIES_SPAN_MS="10000"
+    WARM_RESTORED_STARTUP_SPAN_MS="10000"
+    WARM_DRAFT_MOVE_SPAN_MS="10000"
+    WARM_HEALTH_SPAN_MS="5000"
+    DRAFT_MOVE_SEARCH="Synthetic"
+    DRAFT_MOVE_TARGET="first-submenu"
+    ;;
+  synthetic-expanded)
+    PACKAGES="96"
+    ENTRIES_PER_PACKAGE="48"
+    MENUS="8"
+    MESSY="true"
+    SCENARIOS="tree,selected-menu,all-entries,export-preview,draft-move,restored-all-entries-startup,prewarm-sequence"
+    COLD_MAX_WALL_MS="60000"
+    WARM_MAX_WALL_MS="30000"
+    COLD_SNAPSHOT_SPAN_MS="20000"
+    COLD_SELECTED_SPAN_MS="15000"
+    COLD_ALL_ENTRIES_SPAN_MS="20000"
+    COLD_RESTORED_STARTUP_SPAN_MS="15000"
+    COLD_DRAFT_MOVE_SPAN_MS="15000"
+    WARM_SNAPSHOT_SPAN_MS="5000"
+    WARM_PLUGIN_GRAPH_SPAN_MS="5000"
+    WARM_SELECTED_SPAN_MS="10000"
+    WARM_ALL_ENTRIES_SPAN_MS="10000"
+    WARM_RESTORED_STARTUP_SPAN_MS="10000"
+    WARM_DRAFT_MOVE_SPAN_MS="10000"
+    WARM_HEALTH_SPAN_MS="10000"
+    DRAFT_MOVE_SEARCH="Synthetic"
+    DRAFT_MOVE_TARGET="first-submenu"
+    ;;
+  *)
+    echo "Unsupported perf-check profile: $PROFILE" >&2
+    exit 2
+    ;;
+esac
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --profile=*)
+      PROFILE="${1#*=}"
+      ;;
+    --root=*)
+      ROOT="${1#*=}"
+      if [[ -z "$ROOT" ]]; then
+        echo "perf-check --root requires a parent directory path." >&2
+        exit 2
+      fi
+      ;;
+    --keep)
+      KEEP="true"
+      ;;
+    --packages=*)
+      PACKAGES="${1#*=}"
+      ;;
+    --entries-per-package=*)
+      ENTRIES_PER_PACKAGE="${1#*=}"
+      ;;
+    --menus=*)
+      MENUS="${1#*=}"
+      ;;
+    --messy)
+      MESSY="true"
+      ;;
+    --clean)
+      MESSY="false"
+      ;;
+    --scenarios=*)
+      SCENARIOS="${1#*=}"
+      ;;
+    --draft-move-search=*)
+      DRAFT_MOVE_SEARCH="${1#*=}"
+      ;;
+    --draft-move-target=*)
+      DRAFT_MOVE_TARGET="${1#*=}"
+      ;;
+    --cold-max-wall-ms=*)
+      COLD_MAX_WALL_MS="${1#*=}"
+      ;;
+    --warm-max-wall-ms=*)
+      WARM_MAX_WALL_MS="${1#*=}"
+      ;;
+    -h|--help)
+      cat <<'HELP'
+Usage: tools/perf-check [options]
+
+Profiles:
+  synthetic-smoke   Generate a deterministic synthetic SC4 corpus and run cold/warm workflow checks.
+  synthetic-expanded
+                    Larger opt-in corpus including all-entry and draft-move workflow checks.
+
+Options:
+  --root=PATH                  Parent for a unique isolated run directory; parent is always preserved.
+  --keep                       Keep the generated root after completion.
+  --packages=N                 Synthetic building package count. Default: 24.
+  --entries-per-package=N      Synthetic building exemplars per package. Default: 24.
+  --menus=N                    Synthetic submenu button count. Default: 4.
+  --messy                      Include optional messy fixture cases: overrides, disabled/corrupt packages, inherited cohorts, split resources, and not-installed patch targets.
+  --clean                      Disable optional messy fixture cases, even for expanded profiles.
+  --scenarios=LIST             Comma-separated PerformanceScenarioCli scenarios.
+  --draft-move-search=TEXT     Search text used by the draft-move scenario.
+  --draft-move-target=ID       Target parent used by the draft-move scenario.
+  --cold-max-wall-ms=N         Cold synthetic scenario budget. Default: 30000.
+  --warm-max-wall-ms=N         Warm synthetic scenario budget. Default: 15000.
+  Semantic expectations also fail warm runs that do forbidden full display-resource reads.
+HELP
+      exit 0
+      ;;
+    *)
+      echo "Unknown perf-check option: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+# Reject malformed values before arithmetic or any workspace allocation.
+for value in "$PACKAGES" "$ENTRIES_PER_PACKAGE" "$MENUS" "$COLD_MAX_WALL_MS" "$WARM_MAX_WALL_MS"; do
+  if [[ ! "$value" =~ ^[1-9][0-9]*$ ]] || [[ ${#value} -gt 10 ]] || ((value > 2147483647)); then
+    echo "perf-check counts and wall budgets must be positive 32-bit integers: $value" >&2
+    exit 2
+  fi
+done
+
+# Match the CLI's trimmed, lowercase scenario tokens so no requested check is skipped.
+IFS=',' read -r -a scenario_tokens <<< "$SCENARIOS"
+SCENARIOS=""
+for scenario in "${scenario_tokens[@]}"; do
+  scenario="${scenario#"${scenario%%[![:space:]]*}"}"
+  scenario="${scenario%"${scenario##*[![:space:]]}"}"
+  scenario="$(printf '%s' "$scenario" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  [[ -z "$scenario" ]] && continue
+  case "$scenario" in
+    all|snapshot|tree|selected-menu|all-entries|export-preview|draft-move|resource-edit-preview|post-export-refresh|prewarm-sequence|restored-all-entries-startup|manifest-validation) ;;
+    *) echo "Unknown perf-check scenario: $scenario" >&2; exit 2 ;;
+  esac
+  SCENARIOS="${SCENARIOS:+$SCENARIOS,}$scenario"
+done
+if [[ -z "$SCENARIOS" ]]; then
+  echo "perf-check requires at least one scenario." >&2
+  exit 2
+fi
+
+# --root chooses a parent; the wrapper owns only the fresh child returned by mktemp.
+if [[ -z "$ROOT" ]]; then
+  ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-perf.XXXXXX")"
+else
+  mkdir -p -- "$ROOT"
+  root_parent="$(cd -- "$ROOT" && pwd -P)"
+  ROOT="$(mktemp -d "$root_parent/sc4-menu-builder-perf.XXXXXX")"
+fi
+ROOT="$(cd -- "$ROOT" && pwd -P)"
+if [[ "$KEEP" != "true" ]]; then
+  trap 'rm -rf -- "$ROOT"' EXIT
+fi
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+cd -- "$repo_root"
+
+source "$repo_root/tools/lib/sbt-cli.sh"
+
+FIXTURE_ROOT="$ROOT/fixture"
+APP_HOME="$ROOT/app-home"
+REPORT_DIR="$ROOT/reports"
+
+mkdir -p "$APP_HOME" "$REPORT_DIR"
+
+echo "Creating synthetic performance fixture in $FIXTURE_ROOT"
+FIXTURE_ARGS=("--root=$FIXTURE_ROOT" "--packages=$PACKAGES" "--entries-per-package=$ENTRIES_PER_PACKAGE" "--menus=$MENUS")
+if [[ "$MESSY" == "true" ]]; then
+  FIXTURE_ARGS+=("--messy")
+fi
+sc4_run_main "$repo_root" "$APP_HOME" ch.jevans.sc4menu.ui.SyntheticPerformanceFixtureCli "${FIXTURE_ARGS[@]}"
+
+BASE_BUILDINGS=$((PACKAGES * ENTRIES_PER_PACKAGE))
+PLUGIN_GRAPH_MIN_UNIQUE_TGIS=$((BASE_BUILDINGS * 4))
+SELECTED_PACKAGE_HIT_MIN=0
+for ((package_index = 0; package_index < PACKAGES; package_index++)); do
+  package_has_selected_entry="false"
+  package_start=$((package_index * ENTRIES_PER_PACKAGE))
+  for ((entry_index = 0; entry_index < ENTRIES_PER_PACKAGE; entry_index++)); do
+    if (((package_start + entry_index) % MENUS == 0)); then
+      package_has_selected_entry="true"
+      break
+    fi
+  done
+  if [[ "$package_has_selected_entry" == "true" ]]; then
+    SELECTED_PACKAGE_HIT_MIN=$((SELECTED_PACKAGE_HIT_MIN + 1))
+  fi
+done
+if ((SELECTED_PACKAGE_HIT_MIN < 1)); then
+  SELECTED_PACKAGE_HIT_MIN=1
+fi
+
+has_scenario() {
+  [[ ",$SCENARIOS," == *",$1,"* || ",$SCENARIOS," == *",all,"* ]]
+}
+
+COMMON_ARGS=("--scenario=$SCENARIOS" "--parent=first-submenu" "--draft-move-search=$DRAFT_MOVE_SEARCH" "--draft-move-target=$DRAFT_MOVE_TARGET" "--plugins=$FIXTURE_ROOT/Plugins" "--game-data=$FIXTURE_ROOT/Game" "--locale=$FIXTURE_ROOT/Game/English/SimCityLocale.dat" "--output=$FIXTURE_ROOT/Plugins/899-submenus/zz_sc4-menu-builder" "--canonical-tree=$FIXTURE_ROOT/CanonicalTree/scoty_Submenus_Gen")
+COLD_SPAN_BUDGETS=("--max-span-ms=snapshot*load:$COLD_SNAPSHOT_SPAN_MS")
+WARM_SPAN_BUDGETS=("--max-span-ms=snapshot*load:$WARM_SNAPSHOT_SPAN_MS")
+COLD_EXPECTATIONS=("--require-detail=pluginsScanSource=FileSystem" "--require-span=directory*miss*DBPF*read*task*time" "--require-span-detail-gt=directory*miss*DBPF*read*task*time:parsed=0" "--require-span=directory*checkpoint*flush" "--require-span=exemplar*reused*directory*DBPF*read*task*time" "--require-span-detail-gt=exemplar*reused*directory*DBPF*read*task*time:parsed=0" "--require-span-detail=exemplar*reused*directory*DBPF*read*task*time:additionalReads=0" "--require-span=exemplar*miss*exemplar*decode*task*time" "--require-span-detail-gt=exemplar*miss*exemplar*decode*task*time:snapshots=0" "--require-span-detail-gt=exemplar*miss*exemplar*decode*task*time:fastParserSnapshots=0" "--require-span=exemplar*miss*exemplar*content*conversion*task*time" "--require-span-detail-gt=exemplar*miss*exemplar*content*conversion*task*time:snapshots=0" "--require-span=exemplar*miss*exemplar*property*extraction*task*time" "--require-span-detail-gt=exemplar*miss*exemplar*property*extraction*task*time:snapshots=0" "--require-span=exemplar*checkpoint*flush")
+WARM_EXPECTATIONS=("--require-detail=pluginsScanSource=CachedManifest")
+if [[ "$MESSY" == "true" ]]; then
+  # The corrupt package must be retried; partial corpus projections cannot claim persistent coverage.
+  WARM_EXPECTATIONS+=("--require-span-detail=snapshot*startup*menu*graph*cache*load:status=Missing" "--require-span-detail=snapshot*startup*menu*graph*cache*save:status=skipped-incomplete")
+else
+  WARM_EXPECTATIONS+=("--require-span-detail=snapshot*startup*menu*graph*cache*load:status=Hit")
+fi
+
+if has_scenario "tree"; then
+  if [[ "$MESSY" == "true" ]]; then
+    WARM_EXPECTATIONS+=("--require-event-detail=tree*entry*summary*cache:status=Missing" "--require-event-detail=tree*entry*summary*cache*persistence:saveSkipped=true" "--require-event-detail=tree*entry*summary*cache*persistence:sourceComplete=false")
+  else
+    WARM_EXPECTATIONS+=("--require-event-detail=tree*entry*summary*cache:status=Hit")
+  fi
+fi
+
+if [[ "$MESSY" != "true" ]] && { has_scenario "selected-menu" || has_scenario "all-entries" || has_scenario "draft-move" || has_scenario "restored-all-entries-startup"; }; then
+  WARM_SPAN_BUDGETS+=("--max-span-ms=plugin*graph*cache*hit:$WARM_PLUGIN_GRAPH_SPAN_MS")
+  WARM_EXPECTATIONS+=("--require-span=plugin*graph*cache*hit" "--require-span-detail-ge=plugin*graph*cache*hit:packages=$PACKAGES" "--require-span-detail-ge=plugin*graph*cache*hit:entries=$BASE_BUILDINGS" "--require-span-detail-ge=plugin*graph*cache*hit:uniqueTgis=$PLUGIN_GRAPH_MIN_UNIQUE_TGIS")
+fi
+
+if has_scenario "selected-menu"; then
+  COLD_SPAN_BUDGETS+=("--max-span-ms=selected*target*analysis:$COLD_SELECTED_SPAN_MS")
+  WARM_SPAN_BUDGETS+=("--max-span-ms=selected*target*analysis:$WARM_SELECTED_SPAN_MS")
+  COLD_EXPECTATIONS+=("--require-event-detail-gt=selected*row*result:displayed=0")
+  WARM_EXPECTATIONS+=("--require-event-detail-gt=selected*row*result:displayed=0" "--require-span-detail-ge=selected*target*analysis:displayTargetedLTextHits=$SELECTED_PACKAGE_HIT_MIN" "--require-span-detail-ge=selected*target*analysis:displayTargetedImageHits=$SELECTED_PACKAGE_HIT_MIN" "--forbid-span-detail=selected*target*analysis:displayLTextReads" "--forbid-span-detail=selected*target*analysis:displayFullImageReads" "--forbid-span-detail=selected*target*analysis:displayExemplarReads")
+fi
+
+if has_scenario "all-entries"; then
+  if [[ "$MESSY" != "true" ]]; then
+    WARM_EXPECTATIONS+=("--require-span-detail=target*analysis*plugin*graph*cache*hit:displaySnapshotCoverage=all")
+  fi
+  COLD_SPAN_BUDGETS+=("--max-span-ms=all*entries*target*analysis:$COLD_ALL_ENTRIES_SPAN_MS")
+  WARM_SPAN_BUDGETS+=("--max-span-ms=all*entries*target*analysis:$WARM_ALL_ENTRIES_SPAN_MS")
+  COLD_EXPECTATIONS+=("--require-event-detail-gt=all*entries*row*result:displayed=0")
+  WARM_EXPECTATIONS+=("--require-event-detail-gt=all*entries*row*result:displayed=0" "--require-span-detail-ge=all*entries*target*analysis:displayTargetedLTextHits=$PACKAGES" "--require-span-detail=target*analysis*combined*display*input*snapshots:fallbackTargets=0" "--require-span-detail=target*analysis*combined*display*input*snapshots:fallbackFiles=0" "--forbid-span-detail=all*entries*target*analysis:displayFullImageReads" "--forbid-span-detail=all*entries*target*analysis:displayExemplarReads")
+fi
+
+if has_scenario "prewarm-sequence"; then
+  WARM_EXPECTATIONS+=("--require-event-detail=prewarm*sequence*result:foregroundCache=IconImagesOnly" "--require-event-detail-gt=prewarm*sequence*result:displayed=0" "--forbid-span-detail=prewarm*all*entries*names*target*analysis:displayFullImageReads" "--forbid-span-detail=prewarm*all*entries*names*target*analysis:displayExemplarReads")
+fi
+
+if has_scenario "restored-all-entries-startup"; then
+  if [[ "$MESSY" == "true" ]]; then
+    COLD_EXPECTATIONS+=("--require-event-detail=restored*all*entries*startup*guard:status=Skipped" "--require-event=restored*all*entries*row-search*incomplete*source")
+    WARM_EXPECTATIONS+=("--require-event-detail=restored*all*entries*startup*guard:status=Skipped" "--require-event=restored*all*entries*row-search*incomplete*source")
+  else
+    COLD_SPAN_BUDGETS+=("--max-span-ms=restored*all*entries*candidate*target*analysis:$COLD_RESTORED_STARTUP_SPAN_MS")
+    WARM_SPAN_BUDGETS+=("--max-span-ms=restored*all*entries*candidate*target*analysis:$WARM_RESTORED_STARTUP_SPAN_MS")
+    COLD_EXPECTATIONS+=("--require-event=restored*all*entries*startup*guard" "--require-event-detail=restored*all*entries*startup*guard:foregroundDecision=DeferredToStartupPrewarm" "--require-event-detail-gt=restored*all*entries*startup*guard:candidateTargets=0" "--require-event-detail=restored*all*entries*candidate*analysis*result:complete=true")
+    WARM_EXPECTATIONS+=("--require-event=restored*all*entries*startup*guard" "--require-event-detail=restored*all*entries*startup*guard:rowSearchIndex=Hit" "--require-event-detail=restored*all*entries*startup*guard:foregroundDecision=DeferredToStartupPrewarm" "--require-event-detail-gt=restored*all*entries*startup*guard:candidateTargets=0" "--require-event-detail=restored*all*entries*candidate*analysis*result:complete=true")
+  fi
+fi
+
+if has_scenario "draft-move"; then
+  COLD_SPAN_BUDGETS+=("--max-span-ms=draft*move*source*target*analysis:$COLD_DRAFT_MOVE_SPAN_MS")
+  WARM_SPAN_BUDGETS+=("--max-span-ms=draft*move*source*target*analysis:$WARM_DRAFT_MOVE_SPAN_MS")
+  COLD_EXPECTATIONS+=("--require-event=draft*move*candidate" "--require-event-detail-gt=draft*move*export*result:entryChanged=0")
+  WARM_EXPECTATIONS+=("--require-event=draft*move*candidate" "--require-event-detail-gt=draft*move*export*result:entryChanged=0")
+fi
+
+if has_scenario "export-preview"; then
+  WARM_SPAN_BUDGETS+=("--max-span-ms=managed*output*health:$WARM_HEALTH_SPAN_MS")
+fi
+
+echo
+echo "Running synthetic cold-ish performance check"
+sc4_run_main "$repo_root" "$APP_HOME" ch.jevans.sc4menu.ui.PerformanceScenarioCli "${COMMON_ARGS[@]}" --force-plugin-scan "--max-wall-ms=$COLD_MAX_WALL_MS" "${COLD_SPAN_BUDGETS[@]}" "--report-json=$REPORT_DIR/synthetic-cold.json" "${COLD_EXPECTATIONS[@]}"
+
+echo
+echo "Running synthetic warm performance check"
+sc4_run_main "$repo_root" "$APP_HOME" ch.jevans.sc4menu.ui.PerformanceScenarioCli "${COMMON_ARGS[@]}" --use-cached-manifest "--max-wall-ms=$WARM_MAX_WALL_MS" "${WARM_SPAN_BUDGETS[@]}" "--report-json=$REPORT_DIR/synthetic-warm.json" "${WARM_EXPECTATIONS[@]}"
+
+echo
+echo "Performance reports written to $REPORT_DIR"
+if [[ "$KEEP" == "true" ]]; then
+  echo "Synthetic performance root kept at $ROOT"
+fi

@@ -1,0 +1,24 @@
+scdbpf source fork for SC4 Menu Builder
+
+Upstream: io.github.memo33:scdbpf_3:0.3.0 source archive
+Revision: 1045662678814894fc220df87fc703d57689fcc6
+Source SHA-256: 0efd398f32213d83231e46e99663905046553b1f48b84eaeeafb220aade94f74
+Retained scdbpf code: Copyright (c) 2014 memo, MIT, plus retained
+PureImage MIT and Rapture Apache-2.0 compatibility components.
+
+Alterations: both upstream QFS codec implementations are excluded.
+DbpfPackager preserves upstream SC4 framing but returns unchanged input
+from compress. Two Exemplar SortedMap calls use explicit Scala 3 using
+syntax. All remaining source is rebuilt from the pinned source archive.
+
+Replacement decoder adapted from DBPFSharp QfsCompression.cs:
+https://github.com/0xC0000054/DBPFSharp/blob/c02db81c7d0a18eece49dc2b0b454fb7bafc18b6/src/DBPFSharp/QfsCompression.cs
+Source SHA-256: b3d3c8df6f0096f6e2d6d024b881a73fb26a2c4b975e84ccfbc69d38049d4130
+Copyright (c) 2023, 2025, 2026 Nicholas Hayes, MIT.
+The original file preserves a zlib 1.2.3 adaptation notice, retained here
+and in the altered Java source. Bounds checks and the caller-owned output
+API were added. There is no encoder in this fork.
+
+See dbpfsharp-MIT.txt, dbpfsharp-zlib.txt, scdbpf-MIT.txt,
+pureimage-MIT.txt and apache-2.0.txt.
+Build/update instructions: fork/scdbpf/UPSTREAM.md in the source repository.

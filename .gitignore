@@ -1,0 +1,14 @@
+.DS_Store
+.bsp/
+.build-cache/
+/cache/
+.idea/
+.metals/
+.vscode/
+/config/
+dist/
+logs/
+target/
+tools/sbt-launch.jar
+tools/.sbt-launch.*
+vendor/
