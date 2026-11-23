@@ -20,7 +20,7 @@
 ## Local continuity and reference material
 
 - Local working notes may exist at `docs/TASK_STATE.md`, `docs/PROJECT_STATE.md` and `docs/conversation-history.md`. These files are ignored and optional; create them when useful, read current task/project notes before resuming work, and keep findings, verification and next actions current. Builds and tests must not depend on them.
-- When an ignored `vendor/` directory is present, consult its local workspace index if available. It can provide upstream DLL sources and private native-behavior evidence for read-only research; it is not a runtime dependency or an automatic source of plugins or executable code.
+- When `vendor/LOCAL_WORKSPACE.md` exists, read it before using local vendor references or archived research. It can provide upstream DLL sources and private native-behavior evidence for read-only research; it is not a runtime dependency or an automatic source of plugins or executable code.
 - Preserve local reference material during cache/build cleanup. Do not commit vendor checkouts, proprietary dumps, private notes or local configuration. Revalidate native anchors against the recorded executable version before using them.
 
 ## Code quality and performance
