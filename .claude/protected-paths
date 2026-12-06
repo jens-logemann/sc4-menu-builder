@@ -6,7 +6,8 @@ CLAUDE.md
 .codex/*
 .gitignore
 .gitattributes
-# Build logic, toolchain pins and launchers (start.sh runs outside the sandbox)
+# Build logic, toolchain pins and launchers: the Edit tool asks so the user sees these changes.
+# A review aid, not a safety control: sandboxed shell commands can still write them.
 build.sbt
 project/*
 tools/*
