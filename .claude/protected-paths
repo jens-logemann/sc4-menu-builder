@@ -1,0 +1,23 @@
+# Paths that need explicit approval before an agent edits them (globs, relative to the project root).
+# `*` also matches `/`, so `.claude/*` covers agents, rules, skills and hooks below it.
+AGENTS.md
+CLAUDE.md
+.claude/*
+.codex/*
+.gitignore
+.gitattributes
+# Build logic, toolchain pins and launchers (start.sh runs outside the sandbox)
+build.sbt
+project/*
+tools/*
+start.sh
+src/main/resources/ch/jevans/sc4menu/app.properties
+.github/*
+# Packaging, licensing and provenance
+packaging/*
+licenses/*
+THIRD_PARTY_NOTICES.md
+ASSET_PROVENANCE.md
+LICENSE
+# Pinned upstream source overlay
+fork/*

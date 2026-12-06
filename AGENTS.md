@@ -13,9 +13,9 @@
 - Preserve unrelated user changes. Stop if ownership or overlapping edits are ambiguous.
 - Use LF and spaces for Scala indentation.
 - Keep implementation slices independently reviewable and verified. Inspect the complete selected diff and `git diff --check` before a focused commit; use the established repository identity and explicit owned paths.
-- Do not commit settings, logs, caches, generated build output or external game/mod data. Do not rewrite history, amend another author's commits, push or publish without explicit authority.
+- Do not commit local settings (application settings, `.claude/settings.local.json`), logs, caches, generated build output or external game/mod data. Do not rewrite history, amend another author's commits, push or publish without explicit authority.
 - Report completed work, checks, concrete limits and the next action. Maintain concise recovery notes for long work without making builds depend on private handoff files.
-- Use bounded read-only reviews when useful; the integrator owns design, edits, verification and commits. Optional presets live under `.codex/agents/`. Do not delegate work that blocks the next local step or allow reviewers to modify owned implementation files.
+- Use bounded read-only reviews when useful; the integrator owns design, edits, verification and commits. Optional read-only reviewer presets live under `.claude/agents/` (Claude Code) and `.codex/agents/` (Codex); keep their focus areas and boundaries in step. Do not delegate work that blocks the next local step or allow reviewers to modify owned implementation files.
 
 ## Local continuity and reference material
 
@@ -53,6 +53,7 @@
 - Add meaningful tests for established behavior and interaction sequences; use synthetic inputs rather than private game/mod fixtures. See [testing](docs/testing.md).
 - Wait for the exact build/test process to exit, inspect its result and fix concrete failures. Do not rerun unchanged gates solely to increase counts.
 - Source launch checks use `./start.sh`; stop the owned app before finishing. The launcher does not automatically clean build/cache/log state; use explicit guarded recovery when needed.
+- Claude Code runs `./tools/sbt test` in its sandbox and `./start.sh` outside it after a prompt. Approving `./start.sh` trusts the ignored build state (`target/`, `.build-cache/`) as well as what `git status` shows. Sandboxed builds need a machine-local `.claude/settings.local.json` that pins `JAVA_HOME` (macOS `/usr/bin/java` cannot locate a JDK in the sandbox) and points `java.io.tmpdir` at the sandbox's temp folder through `_JAVA_OPTIONS`.
 - Separate machine contracts/source construction from exact-package physical desktop and in-game acceptance. Record unrun checks as pending.
 - For release work follow [packaging](docs/packaging-plan.md), [workflow coverage](docs/release-workflow-test-coverage.md) and the [smoke checklist](docs/release-smoke-checklist.md).
 

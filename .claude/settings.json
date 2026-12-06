@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(./tools/sbt test)",
+      "Bash(./tools/sbt -Dsbt.supershell=false test)"
+    ],
+    "ask": [
+      "Bash(./start.sh)"
+    ],
+    "deny": [
+      "Edit(/.claude/settings.json)",
+      "Write(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
+      "Write(/.claude/settings.local.json)",
+      "Edit(/.claude/protected-paths)",
+      "Write(/.claude/protected-paths)",
+      "Edit(/vendor/**)",
+      "Write(/vendor/**)",
+      "Edit(/config/**)",
+      "Write(/config/**)"
+    ]
+  },
+  "sandbox": {
+    "excludedCommands": [
+      "./start.sh"
+    ],
+    "filesystem": {
+      "denyWrite": [
+        "./.claude/protected-paths",
+        "./.codex",
+        "./.idea",
+        "./vendor",
+        "./config",
+        "./.build-cache/coursier",
+        "./.build-cache/home",
+        "./.build-cache/sbt-global",
+        "./.build-cache/sbt-boot/scala-2.12.21",
+        "./.build-cache/ivy2/local",
+        "./.build-cache/ivy2/cache",
+        "./.build-cache/scdbpf"
+      ]
+    },
+    "network": {
+      "allowLocalBinding": true
+    }
+  }
+}

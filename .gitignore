@@ -17,3 +17,8 @@ vendor/
 /docs/TASK_STATE.md
 /docs/PROJECT_STATE.md
 /docs/conversation-history.md
+
+# Claude Code local files
+.claude/settings.local.json
+.claude/.cc-writes/
+.claude/worktrees/
