@@ -1,13 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "allow": [
-      "Bash(./tools/sbt test)",
-      "Bash(./tools/sbt -Dsbt.supershell=false test)"
-    ],
-    "ask": [
-      "Bash(./start.sh)"
-    ],
     "deny": [
       "Edit(/.claude/settings.json)",
       "Write(/.claude/settings.json)",
@@ -22,14 +15,27 @@
     ]
   },
   "sandbox": {
-    "excludedCommands": [
-      "./start.sh"
-    ],
     "filesystem": {
       "denyWrite": [
-        "./.claude/protected-paths",
+        "./.claude",
         "./.codex",
         "./.idea",
+        "./.mcp.json",
+        "./CLAUDE.local.md",
+        "./.vscode",
+        "./AGENTS.md",
+        "./CLAUDE.md",
+        "./docs/TASK_STATE.md",
+        "./.gitignore",
+        "./.gitattributes",
+        "./.github",
+        "./build.sbt",
+        "./project/build.properties",
+        "./project/plugins.sbt",
+        "./project/ScdbpfSources.scala",
+        "./project/TestRuntime.scala",
+        "./tools",
+        "./start.sh",
         "./vendor",
         "./config",
         "./.build-cache/coursier",
@@ -38,7 +44,25 @@
         "./.build-cache/sbt-boot/scala-2.12.21",
         "./.build-cache/ivy2/local",
         "./.build-cache/ivy2/cache",
-        "./.build-cache/scdbpf"
+        "./.build-cache/scdbpf",
+        "./.git/hooks",
+        "./.git/config",
+        "./.git/commondir",
+        "./.git/config.worktree",
+        "./.git/info",
+        "./.git/modules",
+        "./.git/objects/info/alternates",
+        "./.git/refs/replace",
+        "./.git/rebase-merge",
+        "./.git/rebase-apply",
+        "./.git/sequencer",
+        "./.git/remotes",
+        "./.git/branches",
+        "./*/**/.git",
+        "./*.sbt",
+        "./project/project/*.sbt",
+        "./project/project/*.scala",
+        "./.bsp"
       ]
     },
     "network": {
