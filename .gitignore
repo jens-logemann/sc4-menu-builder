@@ -14,7 +14,8 @@ tools/.sbt-launch.*
 vendor/
 
 # Optional local continuity notes
-/docs/TASK_STATE.md
+/TASK_STATE.md
+/TASK_STATE.d/
 /docs/PROJECT_STATE.md
 /docs/conversation-history.md
 

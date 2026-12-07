@@ -28,7 +28,6 @@
         "./.vscode",
         "./AGENTS.md",
         "./CLAUDE.md",
-        "./docs/TASK_STATE.md",
         "./.gitignore",
         "./.gitattributes",
         "./.github",
