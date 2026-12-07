@@ -129,7 +129,11 @@ private object SubmenusDllImplicitRules:
           !state.hasOg(OccupantGroupIds.FreightRail) &&
           !state.hasOg(OccupantGroupIds.Monorail) &&
           !state.hasOg(OccupantGroupIds.Airport) &&
-          !state.hasOg(OccupantGroupIds.Seaport)
+          !state.hasOg(OccupantGroupIds.Seaport) &&
+          // Submenus DLL 2.1.2 (upstream commit 854c864) excludes these transit groups from Yards.
+          !state.hasOg(OccupantGroupIds.Bus) &&
+          !state.hasOg(OccupantGroupIds.Subway) &&
+          !state.hasOg(OccupantGroupIds.LightRail)
       },
       ogRule(StandardSubmenuIds.Bus, "Misc Transit + Bus") { state =>
         state.hasOg(OccupantGroupIds.MiscTransit) &&

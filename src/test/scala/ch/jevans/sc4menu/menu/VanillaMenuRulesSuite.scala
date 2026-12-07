@@ -390,4 +390,48 @@ class VanillaMenuRulesSuite extends munit.FunSuite:
     assertEquals(placements.map(_.menuId), Vector(Hex.u32(TopLevelMenuIds.Landmark)))
     assertEquals(placements.map(_.source), Vector(VanillaMenuPlacementSource.OccupantGroups))
   }
+
+  private def railBuilding(occupantGroups: Int*): ExemplarPropertySnapshot =
+    ExemplarPropertySnapshot(
+      entryTgi = TgiKey(TgiKey.ExemplarType, 0, 1),
+      isCohort = false,
+      parent = TgiKey.DbdfDirectory,
+      properties = Map(
+        Sc4SubmenuProperties.ExemplarType -> DbpfPropertyValue.Single(Hex.u32(ExemplarTypes.Building)),
+        Sc4SubmenuProperties.ItemIcon -> DbpfPropertyValue.Single("0x12345678"),
+        Sc4SubmenuProperties.OccupantGroups -> DbpfPropertyValue.Multi(occupantGroups.map(Hex.u32).toVector)
+      )
+    )
+
+  test("maps plain rail buildings to the DLL implicit Yards submenu") {
+    val placements = VanillaMenuRules.placements(railBuilding(OccupantGroupIds.Rail))
+
+    assertEquals(placements.map(_.menuId), Vector(Hex.u32(StandardSubmenuIds.RailYards)))
+    assertEquals(placements.map(_.source), Vector(VanillaMenuPlacementSource.ImplicitSubmenuCategory))
+  }
+
+  test("excludes bus, subway and light rail buildings from the DLL implicit Yards submenu") {
+    for transitGroup <- Seq(OccupantGroupIds.Bus, OccupantGroupIds.Subway, OccupantGroupIds.LightRail) do
+      val placements = VanillaMenuRules.placements(railBuilding(OccupantGroupIds.Rail, transitGroup))
+
+      assert(
+        !placements.exists(_.menuId == Hex.u32(StandardSubmenuIds.RailYards)),
+        s"occupant group ${Hex.u32(transitGroup)} must not land in Yards: $placements"
+      )
+      assert(
+        placements.exists(_.menuId == Hex.u32(TopLevelMenuIds.Rail)),
+        s"occupant group ${Hex.u32(transitGroup)} should fall back to top-level Rail: $placements"
+      )
+  }
+
+  test("keeps top-level Rail beside the Bus submenu for rail and bus transit buildings") {
+    val placements = VanillaMenuRules.placements(
+      railBuilding(OccupantGroupIds.Rail, OccupantGroupIds.MiscTransit, OccupantGroupIds.Bus)
+    )
+
+    assertEquals(
+      placements.map(_.menuId),
+      Vector(Hex.u32(StandardSubmenuIds.Bus), Hex.u32(TopLevelMenuIds.Rail))
+    )
+  }
 end VanillaMenuRulesSuite
