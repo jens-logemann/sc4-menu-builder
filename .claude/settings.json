@@ -62,6 +62,8 @@
         "~/Desktop/Dev/SimCity 4/SC4 Menu Builder Public/.git/remotes",
         "~/Desktop/Dev/SimCity 4/SC4 Menu Builder Public/.git/branches",
         "~/Desktop/Dev/SimCity 4/SC4 Menu Builder Public/.git/rr-cache",
+        "~/Desktop/Dev/SimCity 4/SC4 Menu Builder Public/.git/worktrees/*/config.worktree",
+        "~/Desktop/Dev/SimCity 4/SC4 Menu Builder Public/.git/worktrees/*/commondir",
         "./*/**/.git",
         "./.bsp"
       ]
