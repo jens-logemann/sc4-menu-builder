@@ -21,5 +21,6 @@ vendor/
 
 # Claude Code local files
 .claude/settings.local.json
+.claude/protected-paths
 .claude/.cc-writes/
 .claude/worktrees/
