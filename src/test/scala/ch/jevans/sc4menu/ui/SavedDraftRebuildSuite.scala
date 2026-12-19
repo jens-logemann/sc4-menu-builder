@@ -54,6 +54,17 @@ class SavedDraftRebuildSuite extends munit.FunSuite:
       }
     }
 
+  test("withdrawing a partly loaded workspace drops its draft without queueing a reload") {
+    fixture { f =>
+      f.owner.withdraw()
+      assertEquals(f.state.draft, None)
+      assert(!f.state.replacesSession)
+      assertEquals(f.transitions.generation, 1L)
+      assertEquals(f.withdrawals, 1)
+      assertEquals(f.queued, Vector.empty)
+    }
+  }
+
   test("the reload waits until the failed command has returned") {
     fixture { f =>
       f.fail(reloadOnFailure = true)
@@ -90,6 +101,7 @@ class SavedDraftRebuildSuite extends munit.FunSuite:
     val missingAfter = write.indexOf("if snapshot.isEmpty then return", confirmation)
     assert(missingBefore >= 0 && missingBefore < confirmation)
     assert(missingAfter > confirmation && missingAfter < write.indexOf("val capturedDraft ="))
+    assert(main.contains("def withdrawWorkspace(): Unit = savedDraftRebuild.withdraw()"))
     val delta = main.substring(main.indexOf("private def onExportWritten("))
     val unsaved = delta.indexOf("if draftReplacesManagedSession then")
     assert(unsaved >= 0 && unsaved < delta.indexOf("applyPostExportGeneratedOutputRefresh(value)"))

@@ -19,12 +19,20 @@ private[ui] final class SavedDraftRebuild(state: EntryDraftState, transitions: W
     catch
       case NonFatal(error) =>
         logger.log(Level.WARNING, s"Saved draft could not be rebuilt; editing is blocked; reload=$reloadOnFailure", error)
-        state.draft = None
-        state.replacesSession = false
-        state.clearHistory()
-        // A reload can be refused, so running work must become obsolete here or it could restore the workspace.
-        val generation = transitions.advanceGeneration()
+        val generation = dropDraft()
         // Queued so the failed command can report its result before the reload resets the session.
         if reloadOnFailure then schedule(() => if isOpen() && generation == transitions.generation then reload())
         withdrawWorkspace()
         throw error
+
+  /** For a load that failed before its draft could be restored. */
+  def withdraw(): Unit =
+    dropDraft()
+    withdrawWorkspace()
+
+  private def dropDraft(): Long =
+    state.draft = None
+    state.replacesSession = false
+    state.clearHistory()
+    // A reload can be refused, so running work must become obsolete here or it could restore the workspace.
+    transitions.advanceGeneration()

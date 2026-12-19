@@ -1,6 +1,7 @@
 package ch.jevans.sc4menu.ui
 
 import javax.swing.SwingUtilities
+import scala.util.control.NonFatal
 
 private[ui] object WorkspaceSnapshotPublication:
   trait Host[A]:
@@ -9,6 +10,8 @@ private[ui] object WorkspaceSnapshotPublication:
     def installManagedProject(loaded: A): Unit
     def installDisplayStores(loaded: A): Unit
     def reportLoaded(loaded: A): Unit
+    /** Blocks editing after a failure that left the snapshot installed without its saved draft. */
+    def withdrawWorkspace(): Unit
     def renderLoaded(loaded: A, generation: Long): Unit
     def loadedStatus(loaded: A): String
     def afterLoaded(loaded: A, message: String): Unit
@@ -28,10 +31,17 @@ private[ui] final class WorkspaceSnapshotPublication[A](transitions: WorkspaceTr
       def isCurrent: Boolean = generation == transitions.generation
       def updateProgress(message: String): Unit = view.updateProgress(message)
       def publishLoaded(loaded: A): String =
-        host.installSnapshot(loaded)
-        host.installManagedProject(loaded)
-        host.installDisplayStores(loaded)
-        host.reportLoaded(loaded)
+        try
+          host.installSnapshot(loaded)
+          host.installManagedProject(loaded)
+          host.installDisplayStores(loaded)
+          host.reportLoaded(loaded)
+        catch
+          case NonFatal(error) =>
+            // Rendering restores the saved draft. Without it, the first edit would start from an empty draft.
+            try host.withdrawWorkspace()
+            catch case NonFatal(cleanup) => error.addSuppressed(cleanup)
+            throw error
         host.renderLoaded(loaded, generation)
         if isOpen && isCurrent then
           rebuild.loaded(rebuildToken)

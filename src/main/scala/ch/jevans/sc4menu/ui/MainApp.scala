@@ -2075,6 +2075,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
       def installManagedProject(loaded: LoadedWorkspace): Unit = managedProjects.set(loaded.managedProject)
       def installDisplayStores(loaded: LoadedWorkspace): Unit = applyEntryDisplayStores(loaded.entryDisplayStores)
       def reportLoaded(loaded: LoadedWorkspace): Unit = logLoadedWorkspace(loaded)
+      def withdrawWorkspace(): Unit = savedDraftRebuild.withdraw()
       def renderLoaded(loaded: LoadedWorkspace, generation: Long): Unit = renderSnapshot(loaded.snapshot, generation)
       def loadedStatus(loaded: LoadedWorkspace): String = managedProjects.loadedStatusText(
         I18n.text("startup.status.loaded", loaded.snapshot.elapsed.toMillis), currentDraft(loaded.snapshot))

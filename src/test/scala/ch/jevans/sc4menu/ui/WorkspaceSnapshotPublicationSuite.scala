@@ -22,6 +22,11 @@ class WorkspaceSnapshotPublicationSuite extends munit.FunSuite:
     def installManagedProject(loaded: String): Unit = { require(events.last == "snapshot"); phase("project") }
     def installDisplayStores(loaded: String): Unit = { require(events.last == "project"); phase("stores") }
     def reportLoaded(loaded: String): Unit = { require(events.last == "stores"); phase("report") }
+    var failWithdraw = false
+    def withdrawWorkspace(): Unit =
+      phase("withdraw")
+      transitions.advanceGeneration() // As in the main window, so settlement must not depend on it.
+      if failWithdraw then throw IllegalArgumentException("withdraw failed")
     def renderLoaded(loaded: String, generation: Long): Unit =
       require(generation == 0L && events.last == "report")
       phase("render")
@@ -88,13 +93,50 @@ class WorkspaceSnapshotPublicationSuite extends munit.FunSuite:
       require(f.events == Vector("progress:building", "preview"))
     }
   }
-  test("store publication exception short-circuits reporting rendering acknowledgement and status") {
-    fixture { f =>
-      f.rebuild.rebuilt()
-      f.failAt = Some("stores")
-      val failure = try { f.prepared.publishLoaded("loaded"); false } catch case _: IllegalStateException => true
-      require(failure && f.events == Vector("snapshot", "project", "stores") && f.rebuild.isRequired)
+  private val beforeDraft = Vector("snapshot", "project", "stores", "report")
+  for failed <- beforeDraft do
+    test(s"a load that fails at $failed withdraws the workspace and skips every later step") {
+      fixture { f =>
+        f.rebuild.rebuilt()
+        f.failAt = Some(failed)
+        val failure = try { f.prepared.publishLoaded("loaded"); "" } catch case error: IllegalStateException => error.getMessage
+        assertEquals(failure, s"failed $failed")
+        assertEquals(f.events, beforeDraft.take(beforeDraft.indexOf(failed) + 1) :+ "withdraw")
+        assert(f.rebuild.isRequired)
+      }
     }
+  test("a failed withdrawal does not hide why the load failed") {
+    fixture { f =>
+      f.failAt = Some("stores")
+      f.failWithdraw = true
+      val failure = try { f.prepared.publishLoaded("loaded"); None } catch case error: IllegalStateException => Some(error)
+      assertEquals(failure.map(_.getSuppressed.toVector.map(_.getMessage)), Some(Vector("withdraw failed")))
+    }
+  }
+  test("a rendering failure keeps the workspace because its draft owner already decided") {
+    fixture { f =>
+      f.failAt = Some("render")
+      val failure = try { f.prepared.publishLoaded("loaded"); false } catch case _: IllegalStateException => true
+      assert(failure)
+      assertEquals(f.events, beforeDraft :+ "render")
+    }
+  }
+  test("the worker reports a partly failed load and never opens its preview") {
+    val f = SwingDispatch.onEdtAndWait(new Fixture)
+    val done = CountDownLatch(1)
+    val logger = Logger.getAnonymousLogger()
+    logger.setUseParentHandlers(false)
+    val worker = SnapshotLoadWorker[String](logger, Some(value =>
+      value.addPropertyChangeListener(event =>
+        if event.getPropertyName == "state" && event.getNewValue == SwingWorker.StateValue.DONE then done.countDown())
+      value.execute()))
+    f.failAt = Some("project")
+    SwingDispatch.onEdtAndWait { worker.load(_ => "loaded", f.prepared); () }
+    assert(done.await(5, TimeUnit.SECONDS))
+    SwingDispatch.onEdtAndWait(())
+    assertEquals(f.events.take(3), Vector("snapshot", "project", "withdraw"))
+    assert(f.events(3).startsWith("finish:") && f.events(3).contains("failed project"))
+    assertEquals(f.events.drop(4), Vector("maintenance"))
   }
   test("publication preparation rejects background calls before any UI effects") {
     val f = SwingDispatch.onEdtAndWait(new Fixture)
