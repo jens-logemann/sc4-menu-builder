@@ -1,5 +1,6 @@
 package ch.jevans.sc4menu.ui
 
+import ch.jevans.sc4menu.i18n.I18n
 import ch.jevans.sc4menu.managed.*
 import ch.jevans.sc4menu.menu.*
 import java.awt.Toolkit
@@ -44,6 +45,8 @@ class GeneratedEntryAliasCommandsSuite extends munit.FunSuite:
     var filterHook: () => Unit = () => ()
     var finishHook: () => Unit = () => ()
     var failRefresh = false
+    var failAccept = false
+    var finishMessage: Option[String] = None
     var requests = Vector.empty[MainWindowRefreshRequest]
     var failures = Vector.empty[String]
     var worker: SwingWorker[ManagedProjectSaveOutcome, Unit] = null
@@ -65,9 +68,10 @@ class GeneratedEntryAliasCommandsSuite extends munit.FunSuite:
     def begin(message: String): Option[String] => Unit =
       require(message.nonEmpty)
       phase("busy")
-      message => { require(message.forall(_.nonEmpty)); phase("finish"); finishHook() }
+      message => { require(message.forall(_.nonEmpty)); finishMessage = message; phase("finish"); finishHook() }
     def acceptSaved(saved: GeneratedEntryAlias, load: ManagedProjectLoad, fallback: String,
         originalCurrent: () => Boolean): Option[() => Boolean] =
+      if failAccept then throw IllegalStateException("accept failed")
       require(saved == alias, "wrong alias")
       require(fallback == "fallback", "wrong fallback")
       if !originalCurrent() then None
@@ -143,12 +147,23 @@ class GeneratedEntryAliasCommandsSuite extends munit.FunSuite:
       assertEquals(f.failures, Vector("drain failed"))
     }
   }
-  test("refresh exception retains physical success and original broad completion warning") {
+  test("adoption exception settles a saved alias before its warning") {
+    fixture { f =>
+      f.failAccept = true
+      f.start()
+      f.await()
+      assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
+      assertEquals(f.observed.takeRight(2), Vector("finish", "failure"))
+      assertEquals(f.finishMessage, Some(I18n.text("entryEdit.status.aliasSaved")))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "accept failed")))
+    }
+  }
+  test("refresh exception reports the saved alias instead of a failed save") {
     fixture { f =>
       f.failRefresh = true
       f.start()
       f.await()
-      assertEquals(f.failures, Vector("refresh failed"))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "refresh failed")))
       assertEquals(f.observed.takeRight(2), Vector("refresh", "failure"))
       assert(f.session.current.get.project.changes.nonEmpty)
     }

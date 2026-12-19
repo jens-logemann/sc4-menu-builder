@@ -49,12 +49,18 @@ private[ui] final class GeneratedEntryAliasCommands[A, R](session: ManagedProjec
         finally physical.complete()
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
+        var saved = false
         def fail(message: String): Unit =
           if current() then settle(Some(I18n.text("entryEdit.status.aliasNotCreated")))
           if current() then view.showFailure(message, I18n.text("entryEdit.action.createAliasHere.title"))
+        def failAfterSave(error: Throwable): Unit =
+          logger.log(Level.WARNING, "Generated entry alias was saved, but a later step failed", error)
+          if current() then settle(Some(I18n.text("entryEdit.status.aliasSaved")))
+          if current() then view.showFailure(ManagedSaveFollowUpFailure.message(error), I18n.text("entryEdit.action.createAliasHere.title"))
         try
           get() match
             case ManagedProjectSaveOutcome.Published(load) =>
+              saved = true
               current = () => hostCurrent() && session.isGeneratedEntryAliasSavePublicationCurrent(request, load)
               if current() then logger.info(s"Saved generated entry alias ${input.alias.entryTgi.display} at ${load.path}")
               if current() then view.acceptSaved(input.alias, load, input.fallback, current).foreach { receipt =>
@@ -70,9 +76,10 @@ private[ui] final class GeneratedEntryAliasCommands[A, R](session: ManagedProjec
             case ManagedProjectSaveOutcome.Failed(message) =>
               if current() then logger.warning(message)
               fail(message)
-            case saved if saved.physicallySaved => logger.info(saved.toEither.swap.toOption.get)
+            case outcome if outcome.physicallySaved => logger.info(outcome.toEither.swap.toOption.get)
             case _ => ()
         catch
+          case error: Exception if saved => failAfterSave(error)
           case error: Exception =>
             if current() then logger.log(Level.WARNING, "Generated entry alias was not saved", error)
             fail(Option(error.getCause).flatMap(error => Option(error.getMessage)).getOrElse(error.getMessage))

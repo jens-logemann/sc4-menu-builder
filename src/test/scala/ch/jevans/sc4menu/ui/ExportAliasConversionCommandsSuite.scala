@@ -1,5 +1,6 @@
 package ch.jevans.sc4menu.ui
 
+import ch.jevans.sc4menu.i18n.I18n
 import ch.jevans.sc4menu.managed.*
 import ch.jevans.sc4menu.menu.*
 import java.awt.Toolkit
@@ -51,6 +52,8 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
     var filters = false
     var finishHook: () => Unit = () => ()
     var failRefresh = false
+    var failAccept = false
+    var finishMessage: Option[String] = None
     var restored: Option[MenuEditDraft] = None
     var completed: Option[Completed[String]] = None
     var requests = Vector.empty[MainWindowRefreshRequest]
@@ -75,9 +78,10 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
     def begin(message: String): Option[String] => Unit =
       require(message.nonEmpty)
       phase("busy")
-      message => { require(message.forall(_.nonEmpty)); phase("finish"); finishHook() }
+      message => { require(message.forall(_.nonEmpty)); finishMessage = message; phase("finish"); finishHook() }
     def accept(snapshot: String, value: Completed[String], originalCurrent: () => Boolean,
         sessionCurrent: () => Boolean): Option[() => Boolean] =
+      if failAccept then throw IllegalStateException("accept failed")
       require(snapshot == "captured" && value.prepared == prepared)
       if !originalCurrent() then None
       else
@@ -171,12 +175,23 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
       assert(!f.observed.contains("store") && f.completed.isEmpty)
     }
   }
-  test("refresh exception preserves committed conversion and original broad failure settlement") {
+  test("adoption exception settles a saved conversion before its warning") {
+    fixture { f =>
+      f.failAccept = true
+      f.start()
+      f.await()
+      assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
+      assertEquals(f.observed.takeRight(2), Vector("finish", "failure"))
+      assertEquals(f.finishMessage, Some(I18n.text("export.alias.status.converted", 1)))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "accept failed")))
+    }
+  }
+  test("refresh exception reports the saved conversion instead of a failed one") {
     fixture { f =>
       f.failRefresh = true
       f.start()
       f.await()
-      assertEquals(f.failures, Vector("refresh failed"))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "refresh failed")))
       assertEquals(f.observed.takeRight(2), Vector("refresh", "failure"))
       assertEquals(f.session.current.get.project.changes.map(_.operation), Vector(ManagedMenuOperation.CreateEntryAlias(f.alias)))
     }

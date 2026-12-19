@@ -62,14 +62,21 @@ private[ui] final class GeneratedMenuButtonCommands[A](session: ManagedProjectSe
 
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
+        var saved = false
+        var refreshFailure: Option[Throwable] = None
         def fail(message: String): Unit =
           if current() then
             settle(Some(I18n.text("generatedButton.status.notCreated")))
             if current() then view.showFailure(message, I18n.text("generatedButton.dialogTitle"))
             if current() then onComplete.foreach(_(false))
+        def failAfterSave(error: Throwable): Unit =
+          logger.log(Level.WARNING, "Generated submenu button was saved, but a later step failed", error)
+          if current() then settle(Some(I18n.text("generatedButton.status.saved")))
+          if current() then view.showFailure(ManagedSaveFollowUpFailure.message(error), I18n.text("generatedButton.dialogTitle"))
         try
           get() match
             case ManagedProjectSaveOutcome.Published(load) =>
+              saved = true
               current = () => hostCurrent() && session.isGeneratedButtonSavePublicationCurrent(request, load)
               if current() then
                 if order then logger.info(s"Updated generated submenu button order for ${input.button.buttonIdHex} at ${load.path}")
@@ -77,11 +84,15 @@ private[ui] final class GeneratedMenuButtonCommands[A](session: ManagedProjectSe
                 if current() then view.acceptSaved(load, current).foreach { receipt =>
                   current = () => !launchFailed.get() && receipt() && session.isGeneratedButtonSavePublicationCurrent(request, load)
                   if current() then settle(Some(I18n.text("generatedButton.status.saved")))
-                  if current() then view.refresh(input.snapshot, MainWindowRefreshRequest.generatedMenuButtonCreated(
-                    input.button.buttonIdHex, input.button.spec.name,
-                    selectTreeParentId = if order then Some(input.button.buttonIdHex) else input.selectParent,
-                    expandTreeParentId = Some(Hex.u32(input.button.spec.parentId))))
-                  if current() then onComplete.foreach(_(true))
+                  if current() then
+                    try view.refresh(input.snapshot, MainWindowRefreshRequest.generatedMenuButtonCreated(
+                      input.button.buttonIdHex, input.button.spec.name,
+                      selectTreeParentId = if order then Some(input.button.buttonIdHex) else input.selectParent,
+                      expandTreeParentId = Some(Hex.u32(input.button.spec.parentId))))
+                    catch case NonFatal(error) => refreshFailure = Some(error)
+                  // The order callback continues the remaining saves, so a refresh warning must not stop or delay it.
+                  try if current() then onComplete.foreach(_(true))
+                  finally refreshFailure.foreach(failAfterSave)
                 }
             case ManagedProjectSaveOutcome.Failed(message) =>
               if current() then logger.warning(message)
@@ -90,6 +101,9 @@ private[ui] final class GeneratedMenuButtonCommands[A](session: ManagedProjectSe
               logger.info(result.toEither.swap.toOption.get)
             case _ => ()
         catch
+          case error: Exception if saved =>
+            failAfterSave(error)
+            if current() then onComplete.foreach(_(false))
           case error: Exception =>
             if current() then
               logger.log(Level.WARNING,

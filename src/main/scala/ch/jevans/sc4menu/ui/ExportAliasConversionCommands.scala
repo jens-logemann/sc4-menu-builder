@@ -62,9 +62,14 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
         finally physical.complete()
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
+        var savedStatus: Option[String] = None
         def fail(message: String): Unit =
           if current() then settle(Some(I18n.text("export.alias.status.notConverted")))
           if current() then view.showFailure(message, I18n.text("export.alias.title"))
+        def failAfterSave(error: Throwable): Unit =
+          logger.log(Level.WARNING, "Export copy alias conversion was saved, but a later step failed", error)
+          if current() then settle(savedStatus)
+          if current() then view.showFailure(ManagedSaveFollowUpFailure.message(error), I18n.text("export.alias.title"))
         def accept(prepared: Prepared[R], result: ManagedChangeRemovalResult, sessionCurrent: () => Boolean): Unit =
           current = () => hostCurrent() && sessionCurrent()
           if current() then view.accept(input.snapshot, Completed(prepared, result), current, sessionCurrent).foreach { receipt =>
@@ -87,6 +92,7 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
           val outcome = get()
           outcome match
             case Outcome.Ready(prepared, ManagedAliasConversionSaveOutcome.Saved(ManagedProjectSaveOutcome.Published(load), result)) =>
+              savedStatus = Some(I18n.text("export.alias.status.converted", prepared.aliases.size))
               accept(prepared, result, () => session.isAliasConversionSavePublicationCurrent(request, load))
             case Outcome.Ready(prepared, ManagedAliasConversionSaveOutcome.Unchanged(result)) =>
               accept(prepared, result, () => session.isAliasConversionSaveOriginCurrent(request))
@@ -96,9 +102,10 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
             case Outcome.PreparationFailed(message) =>
               if current() then logger.warning(message)
               fail(message)
-            case Outcome.Ready(_, ManagedAliasConversionSaveOutcome.Saved(saved, _)) if saved.physicallySaved => logger.info(saved.toEither.swap.toOption.get)
+            case Outcome.Ready(_, ManagedAliasConversionSaveOutcome.Saved(outcome, _)) if outcome.physicallySaved => logger.info(outcome.toEither.swap.toOption.get)
             case _ => ()
         catch
+          case error: Exception if savedStatus.nonEmpty => failAfterSave(error)
           case error: Exception =>
             if current() then logger.log(Level.WARNING, "Export copy alias conversion failed", error)
             fail(Option(error.getCause).flatMap(error => Option(error.getMessage)).getOrElse(error.getMessage))

@@ -1,5 +1,6 @@
 package ch.jevans.sc4menu.ui
 
+import ch.jevans.sc4menu.i18n.I18n
 import ch.jevans.sc4menu.managed.*
 import ch.jevans.sc4menu.menu.*
 import java.awt.Toolkit
@@ -48,6 +49,8 @@ class GeneratedMenuButtonCommandsSuite extends munit.FunSuite:
     var finishHook: () => Unit = () => ()
     var refreshHook: () => Unit = () => ()
     var failRefresh = false
+    var failAccept = false
+    var finishMessage: Option[String] = None
     var callbackThrow = false
     var requests = Vector.empty[MainWindowRefreshRequest]
     var failures = Vector.empty[String]
@@ -73,8 +76,9 @@ class GeneratedMenuButtonCommandsSuite extends munit.FunSuite:
     def beginCreate(message: String): Option[String] => Unit =
       require(message.nonEmpty)
       phase("busy")
-      done => { require(done.forall(_.nonEmpty)); phase("finish"); finishHook() }
+      done => { require(done.forall(_.nonEmpty)); finishMessage = done; phase("finish"); finishHook() }
     def acceptSaved(load: ManagedProjectLoad, originalCurrent: () => Boolean): Option[() => Boolean] =
+      if failAccept then throw IllegalStateException("accept failed")
       if !originalCurrent() || !session.isCurrentLoad(load) then None
       else
         phase("history")
@@ -158,23 +162,62 @@ class GeneratedMenuButtonCommandsSuite extends munit.FunSuite:
       assertEquals(ManagedProjectStore.load(f.path), Right(f.initial))
     }
   }
-  test("throwing refresh retains durable button and existing broad failure completion behavior") {
+  test("throwing create refresh reports a saved button instead of a failed save") {
+    fixture { f =>
+      val logged = ConcurrentLinkedQueue[String]()
+      f.logger.addHandler(new Handler:
+        override def publish(record: LogRecord): Unit = { logged.add(record.getMessage); () }
+        override def flush(): Unit = ()
+        override def close(): Unit = ()
+      )
+      f.failRefresh = true
+      f.start()
+      f.await()
+      assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "refresh failed")))
+      assertEquals(f.observed.takeRight(3), Vector("finish", "refresh", "failure"))
+      assert(!logged.iterator().asScala.exists(_.contains("was not saved")))
+    }
+  }
+  test("throwing adoption settles a saved button before its warning") {
+    fixture { f =>
+      f.failAccept = true
+      f.start()
+      f.await()
+      assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
+      assertEquals(f.observed.takeRight(2), Vector("finish", "failure"))
+      assertEquals(f.finishMessage, Some(I18n.text("generatedButton.status.saved")))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "accept failed")))
+    }
+  }
+  test("throwing order refresh still completes the durable order successfully") {
     fixture { f =>
       f.failRefresh = true
       f.start(order = true)
       f.await()
       assert(f.session.current.get.project.changes.exists(_.operation == ManagedMenuOperation.CreateButton(f.button)))
-      assertEquals(f.callbacks, Vector(false))
-      assertEquals(f.failures, Vector("refresh failed"))
+      assertEquals(f.observed.takeRight(3), Vector("refresh", "callback:true", "failure"))
+      assertEquals(f.callbacks, Vector(true))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "refresh failed")))
     }
   }
-  test("throwing successful order callback retains original subsequent failure callback") {
+  test("throwing order refresh and callback report both failures in order") {
+    fixture { f =>
+      f.failRefresh = true
+      f.callbackThrow = true
+      f.start(order = true)
+      f.await()
+      assertEquals(f.observed.takeRight(5), Vector("refresh", "callback:true", "failure", "failure", "callback:false"))
+      assertEquals(f.failures, Vector("refresh failed", "callback failed").map(I18n.text("managedSave.savedButLaterStepFailed", _)))
+    }
+  }
+  test("throwing successful order callback reports the saved order and a subsequent failure callback") {
     fixture { f =>
       f.callbackThrow = true
       f.start(order = true)
       f.await()
       assertEquals(f.callbacks, Vector(true, false))
-      assertEquals(f.failures, Vector("callback failed"))
+      assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "callback failed")))
     }
   }
   test("queued work retains captured inputs and has no early persistence or completion") {
