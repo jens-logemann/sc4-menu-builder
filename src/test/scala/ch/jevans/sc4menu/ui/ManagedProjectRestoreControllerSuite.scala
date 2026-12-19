@@ -64,8 +64,54 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
       f.finish()
       assertEquals(f.accepted.get(), 0)
       assertEquals(f.failures.get(), 1)
+      assertEquals(f.received, Vector(ManagedProjectRestoreFailure.NotSaved("drain failed") -> true))
       assertEquals(ManagedProjectStore.load(f.path), Right(f.project))
     }
+  }
+
+  for boundary <- Vector("unchanged", "draft successor", "close", "retire", "session") do
+    test(s"acceptance failure after a durable restore is never reported as unsaved ($boundary)") {
+      fixture { f =>
+        val error = IllegalStateException("acceptance failed")
+        f.onAccept = () =>
+          boundary match
+            case "draft successor" => f.current = false
+            case "close" => f.open = false
+            case "retire" => f.owner.retire()
+            case "session" => f.session.clear()
+            case _ => ()
+          throw error
+        val restored = f.project.copy(exportSets = Vector(ManagedExportSet("restored", "Restored", "restored.dat", Vector.empty)))
+        f.start(target = restored)
+        f.finish()
+        val presentable = boundary == "unchanged" || boundary == "draft successor"
+        assertEquals(f.received, Vector(ManagedProjectRestoreFailure.AfterSave(error) -> presentable))
+        assertEquals(ManagedProjectStore.load(f.path).map(_.exportSets.exists(_.id == "restored")), Right(true))
+      }
+    }
+
+  test("a throwing failure handler cannot turn a saved restore into an unsaved one") {
+    fixture { f =>
+      f.onAccept = () => throw IllegalStateException("acceptance failed")
+      f.failHandlerOnce = true
+      f.start()
+      f.finish()
+      assertEquals(f.received.size, 2)
+      assert(f.received.forall(_._1.isInstanceOf[ManagedProjectRestoreFailure.AfterSave]))
+    }
+  }
+
+  test("restore failures distinguish unsaved outcomes from saved ones") {
+    val load = ManagedProjectLoad(ManagedMenuProject.empty("restore"), java.nio.file.Path.of("project"), true, Vector.empty)
+    val error = IllegalStateException("publish failed")
+    import ManagedProjectRestoreFailure.*
+    assertEquals(ManagedProjectRestoreFailure.from(ManagedProjectSaveOutcome.Failed("refused")), Some(NotSaved("refused")))
+    assertEquals(ManagedProjectRestoreFailure.from(ManagedProjectSaveOutcome.Rejected("stale")), Some(NotSaved("stale")))
+    assertEquals(ManagedProjectRestoreFailure.from(ManagedProjectSaveOutcome.PublicationFailed(load, error)), Some(AfterSave(error)))
+    assert(ManagedProjectRestoreFailure.from(ManagedProjectSaveOutcome.Unpublished(load)).exists(_.isInstanceOf[AfterSave]))
+    assertEquals(ManagedProjectRestoreFailure.from(ManagedProjectSaveOutcome.Published(load)), None)
+    assertEquals(NotSaved("refused").userMessage(message => s"not saved: $message"), "not saved: refused")
+    assertEquals(AfterSave(error).userMessage(_ => fail("saved outcome used the unsaved text")), ManagedSaveFollowUpFailure.message(error))
   }
 
   for boundary <- Vector("unchanged", "host", "autosave", "explicit", "clear") do
@@ -119,6 +165,9 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
     var open = true
     var current = true
     var drain: () => Unit = () => ()
+    var onAccept: () => Unit = () => ()
+    var failHandlerOnce = false
+    var received = Vector.empty[(ManagedProjectRestoreFailure, Boolean)]
     val drains = AtomicInteger()
     val accepted = AtomicInteger()
     val failures = AtomicInteger()
@@ -137,11 +186,16 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
         value.addPropertyChangeListener(event =>
           if event.getPropertyName == "state" && event.getNewValue == SwingWorker.StateValue.DONE then done.countDown())
         if dispatchNow then value.execute()))
-    def start(dispatch: Boolean = true): Unit = SwingDispatch.onEdtAndWait {
+    def start(dispatch: Boolean = true, target: ManagedMenuProject = project): Unit = SwingDispatch.onEdtAndWait {
       dispatchNow = dispatch
-      require(owner.start(project, "restore", () => current,
-        (_, _) => { require(SwingUtilities.isEventDispatchThread); accepted.incrementAndGet() },
-        (_, guard) => if guard() then failures.incrementAndGet()))
+      require(owner.start(target, "restore", () => current,
+        (_, _) => { require(SwingUtilities.isEventDispatchThread); accepted.incrementAndGet(); onAccept() },
+        (failure, guard) =>
+          received :+= failure -> guard()
+          if failHandlerOnce then
+            failHandlerOnce = false
+            throw IllegalStateException("handler failed")
+          if guard() then failures.incrementAndGet()))
     }
     def finish(): Unit =
       val completed = done.await(5, TimeUnit.SECONDS)

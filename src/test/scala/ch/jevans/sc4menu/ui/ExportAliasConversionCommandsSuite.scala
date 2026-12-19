@@ -53,6 +53,8 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
     var finishHook: () => Unit = () => ()
     var failRefresh = false
     var failAccept = false
+    var failAcceptAfterRevision = false
+    var closeOnAccept = false
     var finishMessage: Option[String] = None
     var restored: Option[MenuEditDraft] = None
     var completed: Option[Completed[String]] = None
@@ -92,11 +94,15 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
         phase("replacement")
         draftState.clearHistory()
         phase("local")
+        if failAcceptAfterRevision then
+          if closeOnAccept then hostOpen = false
+          throw IllegalStateException("draft failed")
         restored = Some(session.initialDraft(MenuAssignmentIndex.Empty))
         phase("draft")
         phase("retain")
         val revision = hostRevision
         Some(() => hostOpen && hostRevision == revision && sessionCurrent())
+    def isOpen: Boolean = hostOpen
     def treeFiltersActive: Boolean = { phase("filters"); filters }
     def refresh(snapshot: String, request: MainWindowRefreshRequest, onPublishedPlan: Option[MenuExportPlan => Unit]): Unit =
       require(snapshot == "captured")
@@ -186,6 +192,19 @@ class ExportAliasConversionCommandsSuite extends munit.FunSuite:
       assertEquals(f.failures, Vector(I18n.text("managedSave.savedButLaterStepFailed", "accept failed")))
     }
   }
+  for closed <- Vector(false, true) do
+    test(s"draft rebuild failure after adoption starts is reported while the window is open (closed=$closed)") {
+      fixture { f =>
+        f.failAcceptAfterRevision = true
+        f.closeOnAccept = closed
+        f.start()
+        f.await()
+        assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
+        assertEquals(f.finishMessage, Option.when(!closed)(I18n.text("export.alias.status.converted", 1)))
+        assertEquals(f.failures, if closed then Vector.empty
+          else Vector(I18n.text("managedSave.savedButLaterStepFailed", "draft failed")))
+      }
+    }
   test("refresh exception reports the saved conversion instead of a failed one") {
     fixture { f =>
       f.failRefresh = true

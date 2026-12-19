@@ -38,7 +38,7 @@ final class ManagedHealthActionController(
     exportWriteController: ExportWriteController,
     prepareSaveAfterExport: (Option[MenuEditDraft], Boolean) => (Path => Vector[String]),
     draftReplacesManagedSession: () => Boolean,
-    prepareProjectSave: (ManagedMenuProject, (ManagedProjectLoad, () => Boolean) => Unit, (String, () => Boolean) => Unit) => (() => Boolean),
+    prepareProjectSave: (ManagedMenuProject, (ManagedProjectLoad, () => Boolean) => Unit, (ManagedProjectRestoreFailure, () => Boolean) => Unit) => (() => Boolean),
     refreshExportPreview: () => Unit,
     switchOutputFolder: ManagedOutputFolderRepairRecommendation => Either[String, Unit],
     openFileReference: Path => Unit,
@@ -152,10 +152,10 @@ final class ManagedHealthActionController(
               if current() then
                 statusLabel.setText(I18n.text("healthAction.resolveExportSets.disabled", repair.disabledExportSetIds.size))
                 if current() then refreshExportPreview(),
-            (message, current) =>
-              logger.warning(message)
+            (failure, current) =>
+              failure.log(logger)
               if current() then showInfo(I18n.text("healthAction.resolveExportSets.title"),
-                I18n.text("healthAction.resolveExportSets.saveFailed", message)))
+                failure.userMessage(I18n.text("healthAction.resolveExportSets.saveFailed", _))))
           if confirm(repair.disabledExportSetIds) && isOpen() && canWrite() then save()
 
   private[ui] def capturedOutputSwitch(recommendation: ManagedOutputFolderRepairRecommendation): () => Either[String, Unit] =

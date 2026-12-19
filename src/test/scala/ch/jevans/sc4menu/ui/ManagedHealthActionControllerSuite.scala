@@ -224,6 +224,15 @@ class ManagedHealthActionControllerSuite extends munit.FunSuite:
         MenuExportTargetKey.forEntry(entry, Sc4SubmenuProperties.BuildingSubmenus), Vector(extra))))
       var events = Vector.empty[String]
       var prepared = Option.empty[ManagedMenuProject]
+      val laterFailure = IllegalStateException("refresh failed")
+      var logged = Vector.empty[Throwable]
+      val logger = Logger.getAnonymousLogger()
+      logger.setUseParentHandlers(false)
+      logger.addHandler(new java.util.logging.Handler:
+        override def publish(record: java.util.logging.LogRecord): Unit = logged ++= Option(record.getThrown)
+        override def flush(): Unit = ()
+        override def close(): Unit = ()
+      )
       val controller = ManagedHealthActionController(
         owner = null, managedProjects = session, pluginsFolder = () => root, outputFolder = () => root,
         defaultOutputFolder = () => root, currentSnapshot = () => None,
@@ -233,17 +242,18 @@ class ManagedHealthActionControllerSuite extends munit.FunSuite:
         currentResourceEdits = () => Vector.empty, currentGeneratedButtons = () => Vector.empty,
         currentGeneratedAliases = () => Vector.empty, exportWriteController = null,
         prepareSaveAfterExport = (_, _) => _ => Vector.empty, draftReplacesManagedSession = () => false,
-        prepareProjectSave = (next, _, _) =>
+        prepareProjectSave = (next, _, failed) =>
           events :+= "prepare"
           prepared = Some(next)
-          () => { events :+= "dispatch"; true },
+          () => { events :+= "dispatch"; failed(ManagedProjectRestoreFailure.AfterSave(laterFailure), () => false); true },
         refreshExportPreview = () => (), switchOutputFolder = _ => Right(()), openFileReference = _ => (),
-        resolveFileTarget = _ => None, statusLabel = PulsingLabel("ready"), logger = Logger.getAnonymousLogger())
+        resolveFileTarget = _ => None, statusLabel = PulsingLabel("ready"), logger = logger)
       SwingDispatch.onEdtAndWait(controller.resolveExportSets(health, ids =>
         require(ids == Vector("extra"))
         events :+= "confirm"
         confirm))
       assertEquals(events, Vector("prepare", "confirm") ++ Option.when(confirm)("dispatch"))
+      assertEquals(logged, Option.when(confirm)(laterFailure).toVector)
       assertEquals(prepared.map(_.exportSets.head.enabled), Some(false))
       assertEquals(session.current.map(_.project), Some(project))
     }

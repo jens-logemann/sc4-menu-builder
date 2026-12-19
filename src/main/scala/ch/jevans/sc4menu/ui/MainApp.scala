@@ -3789,13 +3789,16 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
             retainDraftDisplayRows(nextDraft)
             treeSummaryCoordinator.clear()
             invalidateEntryAnalysis(I18n.text("managedChange.status.analysisRefreshNeeded"))
-            managedRestoreBusy.finishCurrent()
+            managedRestoreBusy.finishCurrent(Some(doneMessage))
             runMainWindowRefresh(value, MainWindowRefreshRequest.managedChangesRemoved(doneMessage)),
-          onFailure = (message, current) =>
-            logger.warning(message)
+          onFailure = (failure, current) =>
+            failure.log(logger)
             if current() then
-              managedRestoreBusy.finishCurrent(Some(I18n.text("managedChange.status.notSaved")))
-              if current() then JOptionPane.showMessageDialog(frame, I18n.text("managedChange.error.couldNotSave", message),
+              val message = failure.userMessage(I18n.text("managedChange.error.couldNotSave", _))
+              managedRestoreBusy.finishCurrent(Some(failure match
+                case ManagedProjectRestoreFailure.NotSaved(_) => I18n.text("managedChange.status.notSaved")
+                case ManagedProjectRestoreFailure.AfterSave(_) => message))
+              if current() then JOptionPane.showMessageDialog(frame, message,
                 I18n.text("managedChange.confirm.title"), JOptionPane.WARNING_MESSAGE))
 
   private lazy val mainWindowRefresh = MainWindowRefreshController[MenuBuilderSnapshot](
@@ -4839,6 +4842,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
               val nextCurrent = () => nextHostCurrent() && sessionCurrent()
               if nextCurrent() then retainDraftDisplayRows(nextDraft)
               Some(nextCurrent)
+      def isOpen: Boolean = !closeStarted
       def treeFiltersActive: Boolean = hasActiveTreeFilter
       def refresh(value: MenuBuilderSnapshot, request: MainWindowRefreshRequest,
           onPublishedPlan: Option[MenuExportPlan => Unit]): Unit =

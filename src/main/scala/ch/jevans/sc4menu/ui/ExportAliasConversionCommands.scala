@@ -22,6 +22,7 @@ private[ui] object ExportAliasConversionCommands:
   trait View[A, R]:
     def begin(message: String): Option[String] => Unit
     def accept(snapshot: A, completed: Completed[R], originalCurrent: () => Boolean, sessionCurrent: () => Boolean): Option[() => Boolean]
+    def isOpen: Boolean
     def treeFiltersActive: Boolean
     def refresh(snapshot: A, request: MainWindowRefreshRequest, onPublishedPlan: Option[MenuExportPlan => Unit]): Unit
     def write(plan: MenuExportPlan): Unit
@@ -44,6 +45,12 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
         finish(message)
     def hostCurrent(): Boolean = !launchFailed.get() && input.isCurrent()
     def originCurrent(): Boolean = hostCurrent() && session.isAliasConversionSaveOriginCurrent(request)
+    def failAfterSave(error: Throwable, aliasCount: Int, sessionCurrent: () => Boolean): Unit =
+      // Adoption may already have advanced the host draft, so only the window and saved load decide presentation.
+      def presentable(): Boolean = !launchFailed.get() && view.isOpen && sessionCurrent()
+      logger.log(Level.WARNING, "Export copy alias conversion was saved, but a later step failed", error)
+      if presentable() then settle(Some(I18n.text("export.alias.status.converted", aliasCount)))
+      if presentable() then view.showFailure(ManagedSaveFollowUpFailure.message(error), I18n.text("export.alias.title"))
     val worker = new SwingWorker[Outcome[R], Unit]:
       override def doInBackground(): Outcome[R] =
         if !physical.begin() then return Outcome.Rejected("Alias conversion dispatch was rejected before execution.")
@@ -62,14 +69,10 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
         finally physical.complete()
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
-        var savedStatus: Option[String] = None
+        var afterSaveFailure: Option[Throwable => Unit] = None
         def fail(message: String): Unit =
           if current() then settle(Some(I18n.text("export.alias.status.notConverted")))
           if current() then view.showFailure(message, I18n.text("export.alias.title"))
-        def failAfterSave(error: Throwable): Unit =
-          logger.log(Level.WARNING, "Export copy alias conversion was saved, but a later step failed", error)
-          if current() then settle(savedStatus)
-          if current() then view.showFailure(ManagedSaveFollowUpFailure.message(error), I18n.text("export.alias.title"))
         def accept(prepared: Prepared[R], result: ManagedChangeRemovalResult, sessionCurrent: () => Boolean): Unit =
           current = () => hostCurrent() && sessionCurrent()
           if current() then view.accept(input.snapshot, Completed(prepared, result), current, sessionCurrent).foreach { receipt =>
@@ -92,8 +95,9 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
           val outcome = get()
           outcome match
             case Outcome.Ready(prepared, ManagedAliasConversionSaveOutcome.Saved(ManagedProjectSaveOutcome.Published(load), result)) =>
-              savedStatus = Some(I18n.text("export.alias.status.converted", prepared.aliases.size))
-              accept(prepared, result, () => session.isAliasConversionSavePublicationCurrent(request, load))
+              val sessionCurrent = () => session.isAliasConversionSavePublicationCurrent(request, load)
+              afterSaveFailure = Some(failAfterSave(_, prepared.aliases.size, sessionCurrent))
+              accept(prepared, result, sessionCurrent)
             case Outcome.Ready(prepared, ManagedAliasConversionSaveOutcome.Unchanged(result)) =>
               accept(prepared, result, () => session.isAliasConversionSaveOriginCurrent(request))
             case Outcome.Ready(_, ManagedAliasConversionSaveOutcome.Saved(ManagedProjectSaveOutcome.Failed(message), _)) =>
@@ -105,7 +109,7 @@ private[ui] final class ExportAliasConversionCommands[A, R](session: ManagedProj
             case Outcome.Ready(_, ManagedAliasConversionSaveOutcome.Saved(outcome, _)) if outcome.physicallySaved => logger.info(outcome.toEither.swap.toOption.get)
             case _ => ()
         catch
-          case error: Exception if savedStatus.nonEmpty => failAfterSave(error)
+          case error: Exception if afterSaveFailure.nonEmpty => afterSaveFailure.foreach(_(error))
           case error: Exception =>
             if current() then logger.log(Level.WARNING, "Export copy alias conversion failed", error)
             fail(Option(error.getCause).flatMap(error => Option(error.getMessage)).getOrElse(error.getMessage))
