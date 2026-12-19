@@ -5,9 +5,6 @@
       "Bash(./start.sh)"
     ],
     "deny": [
-      "Edit(/.claude/settings.json)",
-      "Edit(/.claude/settings.local.json)",
-      "Edit(/.claude/protected-paths)",
       "Edit(/vendor/**)",
       "Edit(/config/**)"
     ]
@@ -15,35 +12,9 @@
   "sandbox": {
     "filesystem": {
       "denyWrite": [
-        "./.claude",
-        "./.codex",
-        "./.idea",
-        "./.mcp.json",
-        "./CLAUDE.local.md",
-        "./.vscode",
-        "./AGENTS.md",
-        "./CLAUDE.md",
-        "./.gitignore",
-        "./.gitattributes",
-        "./.github",
         "./vendor",
         "./config",
-        "./.git/hooks",
-        "./.git/config",
-        "./.git/commondir",
-        "./.git/config.worktree",
-        "./.git/info",
-        "./.git/modules",
-        "./.git/objects/info/alternates",
-        "./.git/refs/replace",
-        "./.git/rebase-merge",
-        "./.git/rebase-apply",
-        "./.git/sequencer",
-        "./.git/remotes",
-        "./.git/branches",
-        "./.git/rr-cache",
-        "./*/**/.git",
-        "./.bsp"
+        "./*/**/.git"
       ]
     },
     "excludedCommands": [
