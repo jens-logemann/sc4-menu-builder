@@ -568,7 +568,8 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
     cancelPendingAutosave = () => managedAutosave.cancelPendingAndAwait(),
     statusLabel = statusLabel,
     logger = logger,
-    captureIsCurrent = Some(() => captureManagedProjectHostCurrent())
+    captureIsCurrent = Some(() => captureManagedProjectHostCurrent()),
+    isOpen = () => !closeStarted
   )
   private lazy val managedRemovalActions = ManagedChangeRemovalController(
     owner = frame,
@@ -586,7 +587,8 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
       val operation = mainBusy.begin(message)
       done => done match
         case Some(message) => operation.finish(message)
-        case None => operation.finish())
+        case None => operation.finish()),
+    isOpen = () => !closeStarted
   )
   private val tree = new JTree(DefaultMutableTreeNode(MenuTreePayload.root)):
     override def createToolTip(): JToolTip =
@@ -1704,7 +1706,10 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
                 value.manifestSaveMessage.foreach(message =>
                   logger.warning(s"Could not update Plugins manifest after generated output refresh: $message")
                 )
-                if mayPublish() then
+                // The export save cleared this flag, so a set flag means newer edits; a full reload saves them first.
+                if draftReplacesManagedSession then
+                  reloadSnapshotAfterExport(output, "draft changed during refresh", mayPublish)
+                else if mayPublish() then
                   applyPostExportGeneratedOutputRefresh(value)
               case Left(reason) =>
                 reloadSnapshotAfterExport(output, reason, mayPublish)
@@ -1794,7 +1799,11 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
 
   private def writeExport(plan: MenuExportPlan, cachedSnapshotSafetyConfirmed: Boolean = false): Unit =
     if exportWritePreviewRefresh.isPending then return
+    if snapshot.isEmpty then
+      statusLabel.setText(I18n.text("status.noMenuSnapshot"))
+      return
     if !confirmCachedSnapshotExportSafe(cachedSnapshotSafetyConfirmed) then return
+    if snapshot.isEmpty then return // Withdrawn while the confirmation was open.
     val capturedDraft = snapshot.map(currentDraft)
     val capturedDraftReplacesManagedSession = draftReplacesManagedSession
     val capturedProject = capturedDraft.map(draft => managedProjects.previewProject(draft, capturedDraftReplacesManagedSession))
@@ -2181,8 +2190,8 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
 
   private lazy val workspaceSnapshotRenderer: WorkspaceSnapshotRenderer[MenuBuilderSnapshot] =
     WorkspaceSnapshotRenderer(new WorkspaceSnapshotRenderer.Host[MenuBuilderSnapshot]:
-      def restoreDraft(value: MenuBuilderSnapshot): Unit =
-        val draft = restoredManagedInitialDraft(value)
+      def restoreDraft(value: MenuBuilderSnapshot, startup: Boolean): Unit =
+        val draft = rebuildSavedDraft(value, reloadOnFailure = !startup)
         editDraft = Some(draft)
         draftReplacesManagedSession = false
         entryDraftState.clearHistory()
@@ -3545,7 +3554,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
       doneMessageOverride: Option[String]
   ): Unit =
     managedProjectUndoHistory = managedProjectUndoHistory.record(result.previousProject)
-    val nextDraft = restoredManagedInitialDraft(value)
+    val nextDraft = rebuildSavedDraft(value)
     editDraft = Some(nextDraft)
     draftReplacesManagedSession = false
     entryDraftState.clearHistory()
@@ -3782,7 +3791,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
           isHostCurrent = captureManagedProjectHostCurrent(),
           onAccepted = (_, _) =>
             managedProjectUndoHistory = nextHistory
-            val nextDraft = restoredManagedInitialDraft(value)
+            val nextDraft = rebuildSavedDraft(value)
             editDraft = Some(nextDraft)
             draftReplacesManagedSession = false
             entryDraftState.clearHistory()
@@ -4261,6 +4270,18 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
     currentImplicitExportEntries(value)
       .map(value.menuExportBaseState.withImplicitEntries)
       .getOrElse(value.menuExportBaseState)
+
+  private lazy val savedDraftRebuild = SavedDraftRebuild(entryDraftState, workspaceTransitions,
+    withdrawWorkspace = () =>
+      snapshot = None
+      clearExportPreview(),
+    reload = () =>
+      generatedOutputRefreshWorker.retire()
+      loadSnapshotNow(forcePluginScan = false),
+    isOpen = () => !closeStarted, logger)
+
+  private def rebuildSavedDraft(value: MenuBuilderSnapshot, reloadOnFailure: Boolean = true): MenuEditDraft =
+    savedDraftRebuild.run(reloadOnFailure)(restoredManagedInitialDraft(value))
 
   private def restoredManagedInitialDraft(value: MenuBuilderSnapshot): MenuEditDraft =
     val implicitEntries = currentImplicitExportEntries(value)
@@ -4834,7 +4855,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
           val current = () => hostCurrent() && sessionCurrent()
           if !current() then None
           else
-            val nextDraft = restoredManagedInitialDraft(value)
+            val nextDraft = rebuildSavedDraft(value)
             if !current() then None
             else
               editDraft = Some(nextDraft)

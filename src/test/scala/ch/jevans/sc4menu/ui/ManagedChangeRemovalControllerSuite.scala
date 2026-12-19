@@ -276,6 +276,24 @@ class ManagedChangeRemovalControllerSuite extends munit.FunSuite:
     }
   }
 
+  for closed <- Vector(false, true) do
+    test(s"callback failure after a saved removal reports the save even when the workspace is withdrawn (closed=$closed)") {
+      withRemovalFixture() { f =>
+        val error = IllegalStateException("draft failed")
+        f.onRemoved = () =>
+          f.hostOpen = false
+          if closed then f.windowOpen = false
+          throw error
+        f.start()
+        f.awaitDone()
+        SwingDispatch.onEdtAndWait(())
+        assertEquals(ManagedProjectStore.load(f.path).map(_.changes), Right(Vector.empty))
+        assertEquals(f.events, Vector("log", "removed", "finish") ++ Option.when(!closed)("warning"))
+        assertEquals(f.warningText, Option.when(!closed)(ManagedSaveFollowUpFailure.message(error)))
+        assertEquals(f.finishes, 1)
+      }
+    }
+
   test("removal after compatible ordinary autosave remains eligible") {
     withRemovalFixture() { f =>
       f.drain = () => require(f.session.saveDraft(f.draft.move("0xCA1B1C83", "0x24C43253", f.entry)).isRight)
@@ -563,10 +581,14 @@ class ManagedChangeRemovalControllerSuite extends munit.FunSuite:
           if throwDispatch then throw IllegalStateException("dispatch refused")
     val controller = ManagedChangeRemovalController(null, session, () => Some(snapshot), _ => draft, () => replaceDraft,
       () => { drains += 1; drain() }, (_, id) => id,
-      (_, result) => { require(javax.swing.SwingUtilities.isEventDispatchThread); events :+= "removed"; removed :+= result },
+      (_, result) => { require(javax.swing.SwingUtilities.isEventDispatchThread); events :+= "removed"; removed :+= result; onRemoved() },
       status, logger, confirmRemoval = (_, _, _, _) => confirm(), executeSave = Some(dispatch),
       captureIsCurrent = Some(() => () => hostOpen), beginBusy = Some(begin),
-      chooseButtonRemoval = (_, _, _, _) => choose(), showWarning = (_, _, _) => { warnings += 1 })
+      chooseButtonRemoval = (_, _, _, _) => choose(),
+      showWarning = (_, message, _) => { warnings += 1; events :+= "warning"; warningText = Some(message) }, isOpen = () => windowOpen)
+    var onRemoved: () => Unit = () => ()
+    var windowOpen = true
+    var warningText = Option.empty[String]
     def start(): Unit = SwingDispatch.onEdtAndWait {
       if buttonMode then controller.removeCreatedButton(button, "Generated")
       else controller.remove(ManagedChangeRemoval(ManagedChangeScope.Entry(entry), Set(ManagedChangeKind.Move)), "Entry")

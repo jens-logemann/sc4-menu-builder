@@ -43,7 +43,8 @@ final class ManagedChangeRemovalController(
     chooseButtonRemoval: (JFrame, String, ManagedButtonRemovalResult, ManagedButtonRemovalResult) => Option[ManagedButtonRemovalDisposition] =
       ManagedCreatedButtonRemovalDialog.choose,
     showWarning: (JFrame, String, String) => Unit = (owner, message, title) =>
-      JOptionPane.showMessageDialog(owner, message, title, JOptionPane.WARNING_MESSAGE)
+      JOptionPane.showMessageDialog(owner, message, title, JOptionPane.WARNING_MESSAGE),
+    isOpen: () => Boolean = () => true
 ):
   def preview(removal: ManagedChangeRemoval): ManagedChangeRemovalPreview =
     currentSnapshot() match
@@ -153,6 +154,13 @@ final class ManagedChangeRemovalController(
         finish(message)
     def hostCurrent(): Boolean = !launchFailed.get() && capturedHost()
     def originCurrent(): Boolean = hostCurrent() && capturedOrigin()
+    def failAfterSave(error: Throwable, load: ManagedProjectLoad): Unit =
+      // The callback may already have withdrawn the workspace, so only the window and saved load decide presentation.
+      def presentable(): Boolean = !launchFailed.get() && isOpen() && publicationCurrent(load)
+      val message = ManagedSaveFollowUpFailure.message(error)
+      logger.log(Level.WARNING, "Managed change was saved, but a later step failed", error)
+      if presentable() then settle(Some(message))
+      if presentable() then showWarning(owner, message, dialogTitle)
     val worker = new SwingWorker[ManagedChangeRemovalSaveOutcome, Unit]:
       override def doInBackground(): ManagedChangeRemovalSaveOutcome =
         if !physical.begin() then return ManagedChangeRemovalSaveOutcome.Rejected("Managed removal dispatch was rejected before execution.")
@@ -167,12 +175,14 @@ final class ManagedChangeRemovalController(
 
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
+        var savedLoad: Option[ManagedProjectLoad] = None
         def fail(message: String): Unit =
           if current() then settle(Some(I18n.text("managedChange.status.notSaved")))
           if current() then showWarning(owner, I18n.text("managedChange.error.couldNotSave", message), dialogTitle)
         try
           get() match
             case ManagedChangeRemovalSaveOutcome.Saved(ManagedProjectSaveOutcome.Published(load), result) =>
+              savedLoad = Some(load)
               current = () => hostCurrent() && publicationCurrent(load)
               if current() then logSaved(result)
               if current() then onRemoved(snapshot, result.copy(project = load.project))
@@ -185,6 +195,7 @@ final class ManagedChangeRemovalController(
               logger.info(saved.toEither.swap.toOption.get)
             case _ => ()
         catch
+          case NonFatal(error) if savedLoad.nonEmpty => savedLoad.foreach(failAfterSave(error, _))
           case error: ExecutionException =>
             val cause = Option(error.getCause).getOrElse(error)
             val message = Option(cause.getMessage).getOrElse(cause.getClass.getSimpleName)

@@ -21,12 +21,14 @@ A clean draft after startup or post-export reload means "there are no active uns
 - Active edit, undo, and redo set the draft override flag and may replace current-session managed intent.
 - Removal preview/action must use the same replacement flag as export preview. Otherwise a clean reload can hide or delete satisfied same-session changes before removal is applied.
 - Autosave replacement is intentionally current-session scoped; previous sessions remain durable managed intent.
+- Rebuild the window's draft from the saved project only through `SavedDraftRebuild`. After a failed rebuild, no old or empty draft may stay editable, because saving it would replace saved work. The workspace is withdrawn until a reload from disk succeeds.
 
 Relevant tests:
 
 - `ManagedProjectSessionSuite.preview draft preserves satisfied current-session changes after a clean reload`
 - `ManagedProjectSessionSuite.save after export can preserve current-session state when writing from a clean managed preview`
 - `ManagedProjectSessionSuite.managed change removal preserves satisfied current-session siblings after a clean reload`
+- `SavedDraftRebuildSuite`
 
 ## Output Intent Rule
 

@@ -7,7 +7,7 @@ private[ui] object WorkspaceSnapshotRenderer:
       pendingTreeParent: Option[String], currentEntryParent: Option[String],
       savedEntryParent: Option[String], savedTreeParent: Option[String])
   trait Host[S]:
-    def restoreDraft(value: S): Unit
+    def restoreDraft(value: S, startup: Boolean): Unit
     def refreshDraftChrome(): Unit
     def stageStartup(pending: Boolean): Unit
     def selection: Selection
@@ -21,7 +21,7 @@ private[ui] object WorkspaceSnapshotRenderer:
 private[ui] final class WorkspaceSnapshotRenderer[S](host: WorkspaceSnapshotRenderer.Host[S]):
   def render(value: S, generation: Long, startup: Boolean): Unit =
     require(SwingUtilities.isEventDispatchThread, "Snapshot rendering belongs to EDT")
-    host.restoreDraft(value)
+    host.restoreDraft(value, startup)
     host.refreshDraftChrome()
     host.stageStartup(startup)
     val selected = host.selection

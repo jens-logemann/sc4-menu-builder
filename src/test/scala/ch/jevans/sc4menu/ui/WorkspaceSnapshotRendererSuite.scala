@@ -8,14 +8,16 @@ class WorkspaceSnapshotRendererSuite extends munit.FunSuite:
     var facts = WorkspaceSnapshotRenderer.Selection(true, true, Some("pending"), Some("current"), Some("saved-entry"), Some("saved-tree"))
     var staged: Option[Boolean] = None
     var installed: Option[String] = None
+    var restoredAtStartup: Option[Boolean] = None
     var selectionReads = 0
     var generation: Option[Long] = None
     var afterRestore: () => Unit = () => ()
     var failEntries = false
     val owner = WorkspaceSnapshotRenderer[String](this)
-    def restoreDraft(value: String): Unit =
+    def restoreDraft(value: String, startup: Boolean): Unit =
       require(SwingUtilities.isEventDispatchThread)
       installed = Some(value)
+      restoredAtStartup = Some(startup)
       events :+= "draft"
       afterRestore()
     def refreshDraftChrome(): Unit = events :+= "chrome"
@@ -45,6 +47,7 @@ class WorkspaceSnapshotRendererSuite extends munit.FunSuite:
       f.owner.render("loaded", 77L, startup = true)
       require(f.events == Vector("draft", "chrome", "stage:true", "selection", "entries:pending", "tree:false", "inspection", "metadata", "manifest"))
       require(f.selectionReads == 1 && f.generation.contains(77L))
+      require(f.restoredAtStartup.contains(true))
     }
   }
   test("All Entries startup paints rows before tree without a selected parent") {
@@ -75,6 +78,7 @@ class WorkspaceSnapshotRendererSuite extends munit.FunSuite:
       f.owner.render("loaded", 4L, startup = false)
       require(f.events == Vector("draft", "chrome", "stage:false", "selection", "tree:false", "inspection"))
       require(f.generation.isEmpty)
+      require(f.restoredAtStartup.contains(false))
     }
   }
   test("selection is captured after draft and startup observers rather than before restoration") {

@@ -7,6 +7,7 @@ import ch.jevans.sc4menu.managed.{
   ManagedChangeRemovalResult,
   ManagedChangeRemovalSaveOutcome,
   ManagedChangeScope,
+  ManagedProjectLoad,
   ManagedProjectSession,
   ManagedProjectSaveOutcome
 }
@@ -34,7 +35,8 @@ final class DisplayResourceEditController(
     executeSave: Option[SwingWorker[ManagedProjectSaveOutcome, Unit] => Unit] = None,
     executeClear: Option[SwingWorker[ManagedChangeRemovalSaveOutcome, Unit] => Unit] = None,
     showWarning: (JFrame, String, String) => Unit = (owner, message, title) =>
-      JOptionPane.showMessageDialog(owner, message, title, JOptionPane.WARNING_MESSAGE)
+      JOptionPane.showMessageDialog(owner, message, title, JOptionPane.WARNING_MESSAGE),
+    isOpen: () => Boolean = () => true
 ):
   def save(
       request: DisplayResourceEditRequest,
@@ -142,6 +144,14 @@ final class DisplayResourceEditController(
         def hostCurrent(): Boolean = !launchFailed.get() && capturedHost()
         def originCurrent(): Boolean = hostCurrent() && managedProjects.isChangeRemovalSaveOriginCurrent(request)
         statusLabel.setText(I18n.text("displayEditor.status.clearing"))
+        def failAfterSave(error: Throwable, load: ManagedProjectLoad): Unit =
+          // The callback may already have withdrawn the workspace, so only the window and saved load decide presentation.
+          def presentable(): Boolean = !launchFailed.get() && isOpen() &&
+            managedProjects.isChangeRemovalSavePublicationCurrent(request, load)
+          val message = ManagedSaveFollowUpFailure.message(error)
+          logger.log(Level.WARNING, "Display edit was cleared, but a later step failed", error)
+          if presentable() then statusLabel.setText(message)
+          if presentable() then showWarning(owner, message, I18n.text("displayEditor.displayEdit.title"))
         val worker = new SwingWorker[ManagedChangeRemovalSaveOutcome, Unit]:
           override def doInBackground(): ManagedChangeRemovalSaveOutcome =
             if !physical.begin() then return ManagedChangeRemovalSaveOutcome.Rejected("Display clear dispatch was rejected before execution.")
@@ -157,12 +167,14 @@ final class DisplayResourceEditController(
 
           override def done(): Unit =
             var current: () => Boolean = () => originCurrent()
+            var savedLoad: Option[ManagedProjectLoad] = None
             def fail(message: String): Unit =
               if current() then showWarning(owner, message, I18n.text("displayEditor.displayEdit.title"))
               if current() then statusLabel.setText(I18n.text("displayEditor.status.notCleared"))
             try
               get() match
                 case ManagedChangeRemovalSaveOutcome.Saved(ManagedProjectSaveOutcome.Published(load), result) =>
+                  savedLoad = Some(load)
                   current = () => hostCurrent() && managedProjects.isChangeRemovalSavePublicationCurrent(request, load)
                   if current() then logger.info(s"Cleared managed display resource edit for ${target.targetTgi.display}; affected=${result.affectedChanges}")
                   if current() then onCleared(value, result.copy(project = load.project), successMessage)
@@ -175,6 +187,7 @@ final class DisplayResourceEditController(
                   logger.info(saved.toEither.swap.toOption.get)
                 case _ => ()
             catch
+              case NonFatal(error) if savedLoad.nonEmpty => savedLoad.foreach(failAfterSave(error, _))
               case error: ExecutionException =>
                 val cause = Option(error.getCause).getOrElse(error)
                 if current() then logger.log(Level.WARNING, "Display edit was not cleared", cause)

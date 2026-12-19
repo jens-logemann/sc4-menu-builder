@@ -162,7 +162,14 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
     val controller = DisplayResourceEditController(null, session, () => Some(snapshot),
       _ => MenuEditDraft(MenuAssignmentIndex.Empty), () => false, () => drain(), status, logger,
       captureIsCurrent = Some(() => () => hostOpen), executeSave = Some(dispatch), executeClear = Some(dispatch),
-      showWarning = (_, _, _) => throw AssertionError("unexpected warning"))
+      showWarning = (_, message, _) =>
+        if !allowWarning then throw AssertionError("unexpected warning")
+        warnings :+= message,
+      isOpen = () => windowOpen)
+    var allowWarning = false
+    var windowOpen = true
+    var warnings = Vector.empty[String]
+    var onCleared: () => Unit = () => ()
     var clearResults = Vector.empty[ManagedChangeRemovalResult]
     def prepareClear(): ManagedProjectLoad =
       val project = initial.withDisplayResourceEdit(target, DisplayResourceBinding(target.targetTgi),
@@ -172,7 +179,7 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
       session.set(load)
       load
     def startClear(): Unit = SwingDispatch.onEdtAndWait {
-      controller.clear(target, "Cleared", "Empty", (_, result, _) => { clearResults :+= result })
+      controller.clear(target, "Cleared", "Empty", (_, result, _) => { clearResults :+= result; onCleared() })
     }
     def start(): Unit = SwingDispatch.onEdtAndWait {
       controller.save(DisplayResourceEditRequest(target, DisplayResourceBinding(target.targetTgi),
@@ -300,6 +307,24 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
       assertEquals(ManagedProjectStore.load(f.path), Right(f.session.current.get.project))
     }
   }
+  for closed <- Vector(false, true) do
+    test(s"callback failure after a saved display clear reports the save (closed=$closed)") {
+      saving { f =>
+        val error = IllegalStateException("draft failed")
+        f.prepareClear()
+        f.allowWarning = true
+        f.onCleared = () =>
+          f.hostOpen = false
+          if closed then f.windowOpen = false
+          throw error
+        f.startClear(); f.await()
+        val message = ManagedSaveFollowUpFailure.message(error)
+        assertEquals(f.warnings, Option.when(!closed)(message).toVector)
+        assertEquals(f.status.getText == message, !closed)
+        assertEquals(ManagedProjectStore.load(f.path).map(_.changes), Right(Vector.empty))
+      }
+    }
+
   test("empty display clear reports no match without a synthetic publication") {
     saving { f =>
       f.startClear(); f.await()
