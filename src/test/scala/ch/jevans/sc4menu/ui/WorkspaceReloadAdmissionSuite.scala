@@ -79,7 +79,8 @@ class WorkspaceReloadAdmissionSuite extends munit.FunSuite:
         if throwAfterDispatch then
           require(dispatchLoop.get.enter())
           throw IllegalStateException("dispatch reported failure after starting")))
-    def isOpen = open
+    var isOpenHook: () => Unit = () => ()
+    def isOpen = { isOpenHook(); open }
     def snapshot = liveSnapshot
     def config = liveConfig
     def editDraft = liveDraft
@@ -97,12 +98,14 @@ class WorkspaceReloadAdmissionSuite extends munit.FunSuite:
     def maintenanceAvailable(): Unit =
       events.add("maintenance")
       if failMaintenance then throw IllegalStateException("maintenance failed")
-    def reportFailure(message: String): Unit = events.add("failure")
+    var failureText = Option.empty[String]
+    def reportFailure(message: String): Unit = { failureText = Some(message); events.add("failure") }
     def clearReplacement(): Unit =
       require(transitions.isFenced && Files.exists(ManagedProjectStore.defaultPath(liveConfig.outputFolder)))
       events.add("clear-replacement")
       replaces = false
-    def loadNow(forcePluginScan: Boolean): Unit = events.add(s"load:$forcePluginScan")
+    var loadHook: () => Unit = () => ()
+    def loadNow(forcePluginScan: Boolean): Unit = { events.add(s"load:$forcePluginScan"); loadHook() }
     def schedule(): Unit = autosave.schedule(initialDraft)
     def cleanup(): Unit =
       release.countDown()
@@ -210,6 +213,27 @@ class WorkspaceReloadAdmissionSuite extends munit.FunSuite:
       field.setAccessible(true)
       val pending = SwingDispatch.onEdtAndWait(field.get(f.autosave).asInstanceOf[Option[MenuEditDraft]])
       assertEquals(pending, Some(initialDraft))
+    }
+  }
+  test("a reload save that reached the disk but could not be applied is not reported as failed") {
+    fixture { f =>
+      val error = IllegalStateException("publication failed")
+      f.afterStore = () => f.isOpenHook = () => { f.isOpenHook = () => (); throw error }
+      SwingDispatch.onEdtAndWait(f.owner.load(forcePluginScan = false))
+      await(f.finished)
+      SwingDispatch.onEdtAndWait(())
+      assertEquals(f.failureText, Some(ManagedSaveFollowUpFailure.message(error)))
+    }
+  }
+  test("a reload that fails to start after its save reports the saved draft") {
+    fixture { f =>
+      val error = IllegalStateException("load failed")
+      f.loadHook = () => { f.events.clear(); throw error }
+      SwingDispatch.onEdtAndWait(f.owner.load(forcePluginScan = false))
+      await(f.finished)
+      SwingDispatch.onEdtAndWait { require(!f.transitions.isFenced) }
+      assertEquals(f.failureText, Some(ManagedSaveFollowUpFailure.message(error)))
+      assertEquals(f.events.asScala.toVector, Vector("maintenance", "failure"))
     }
   }
   test("close after durable store prevents replacement clearing and reload") {

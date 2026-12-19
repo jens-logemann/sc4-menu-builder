@@ -18,6 +18,7 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
       assertEquals(f.accepted.get(), 1)
       assertEquals(ManagedProjectStore.load(f.path), Right(f.project))
       assertEquals(f.failures.get(), 0)
+      assert(f.logs.isEmpty, "an applied restore needs no extra log entry")
     }
   }
 
@@ -90,6 +91,40 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
       }
     }
 
+  for boundary <- Vector("host", "close", "retire") do
+    test(s"a restore saved before $boundary turnover is logged exactly once") {
+      fixture { f =>
+        f.afterStore = () => SwingDispatch.onEdtAndWait {
+          boundary match
+            case "host" => f.current = false
+            case "close" => f.open = false
+            case "retire" => f.owner.retire()
+        }
+        f.start(target = f.restored)
+        f.finish()
+        assertEquals(f.accepted.get(), 0)
+        assertEquals(f.received, Vector.empty)
+        assertEquals(ManagedProjectStore.load(f.path).map(_.exportSets.exists(_.id == "restored")), Right(true))
+        assertEquals(f.logs.size, 1)
+        assert(f.logs.peek().getMessage.contains(f.path.toString))
+      }
+    }
+
+  test("a published restore retired before it is applied is logged once") {
+    fixture { f =>
+      // The first check after the store runs inside publication, so this retirement is queued before the result.
+      f.afterStore = () => f.currentHook = () =>
+        f.currentHook = () => ()
+        SwingUtilities.invokeLater(() => f.owner.retire())
+      f.start(target = f.restored)
+      f.finish()
+      assert(f.session.current.exists(_.project.exportSets.exists(_.id == "restored")), "publication must come first")
+      assertEquals(f.accepted.get(), 0)
+      assertEquals(f.logs.size, 1)
+      assertEquals(ManagedProjectStore.load(f.path).map(_.exportSets.exists(_.id == "restored")), Right(true))
+    }
+  }
+
   test("a throwing failure handler cannot turn a saved restore into an unsaved one") {
     fixture { f =>
       f.onAccept = () => throw IllegalStateException("acceptance failed")
@@ -159,7 +194,20 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
     val root = Files.createTempDirectory("sc4-restore-owner")
     val path = ManagedProjectStore.defaultPath(root)
     val project = ManagedMenuProject.empty(ManagedProjectStore.projectIdFor(root))
-    val session = ManagedProjectSession(() => root)
+    @volatile var afterStore: () => Unit = () => ()
+    @volatile var currentHook: () => Unit = () => ()
+    val session = ManagedProjectSession(() => root, store = (project, target, authority) =>
+      val result = ManagedProjectStore.saveIfCurrent(project, target, authority)
+      afterStore()
+      result)
+    val logs = java.util.concurrent.ConcurrentLinkedQueue[java.util.logging.LogRecord]()
+    val logger = java.util.logging.Logger.getAnonymousLogger()
+    logger.setUseParentHandlers(false)
+    logger.addHandler(new java.util.logging.Handler:
+      override def publish(record: java.util.logging.LogRecord): Unit = { logs.add(record); () }
+      override def flush(): Unit = ()
+      override def close(): Unit = ())
+    def restored = project.copy(exportSets = Vector(ManagedExportSet("restored", "Restored", "restored.dat", Vector.empty)))
     assert(ManagedProjectStore.save(project, path).isRight)
     session.set(ManagedProjectLoad(project, path, true, Vector.empty))
     var open = true
@@ -181,14 +229,14 @@ class ManagedProjectRestoreControllerSuite extends munit.FunSuite:
       field.setBoolean(operation, true)
       operation)
     val owner = ManagedProjectRestoreController(session, () => { drains.incrementAndGet(); drain() }, busy,
-      () => open, Some(value =>
+      () => open, logger, Some(value =>
         worker = value
         value.addPropertyChangeListener(event =>
           if event.getPropertyName == "state" && event.getNewValue == SwingWorker.StateValue.DONE then done.countDown())
         if dispatchNow then value.execute()))
     def start(dispatch: Boolean = true, target: ManagedMenuProject = project): Unit = SwingDispatch.onEdtAndWait {
       dispatchNow = dispatch
-      require(owner.start(target, "restore", () => current,
+      require(owner.start(target, "restore", () => { currentHook(); current },
         (_, _) => { require(SwingUtilities.isEventDispatchThread); accepted.incrementAndGet(); onAccept() },
         (failure, guard) =>
           received :+= failure -> guard()

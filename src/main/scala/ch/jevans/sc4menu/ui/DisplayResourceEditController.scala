@@ -61,6 +61,15 @@ final class DisplayResourceEditController(
             onComplete(saved)
         def hostCurrent(): Boolean = !launchFailed.get() && capturedHost()
         def originCurrent(): Boolean = hostCurrent() && managedProjects.isDisplayResourceSaveOriginCurrent(requestOrigin)
+        def failAfterSave(error: Throwable, current: () => Boolean): Unit =
+          val message = ManagedSaveFollowUpFailure.message(error)
+          logger.log(Level.WARNING, "Display edit was saved, but a later step failed", error)
+          if current() then statusLabel.setText(message)
+          if current() then showWarning(owner, message, I18n.text("displayEditor.displayEdit.title"))
+        // Completion and refresh may move the captured host, so only the window and saved load decide presentation.
+        def failAfterPublication(error: Throwable, load: ManagedProjectLoad): Unit =
+          failAfterSave(error, () => !launchFailed.get() && isOpen() &&
+            managedProjects.isDisplayResourceSavePublicationCurrent(requestOrigin, load))
         val worker = new SwingWorker[ManagedProjectSaveOutcome, Unit]:
           override def doInBackground(): ManagedProjectSaveOutcome =
             if !physical.begin() then return ManagedProjectSaveOutcome.Rejected("Display edit dispatch was rejected before execution.")
@@ -76,22 +85,28 @@ final class DisplayResourceEditController(
 
           override def done(): Unit =
             var current: () => Boolean = () => originCurrent()
+            var savedLoad: Option[ManagedProjectLoad] = None
             def fail(message: String): Unit =
               if current() then showWarning(owner, message, I18n.text("displayEditor.displayEdit.title"))
               if current() then statusLabel.setText(I18n.text("displayEditor.status.notSaved"))
             try
               get() match
                 case ManagedProjectSaveOutcome.Published(load) =>
+                  savedLoad = Some(load)
                   current = () => hostCurrent() && managedProjects.isDisplayResourceSavePublicationCurrent(requestOrigin, load)
                   if current() then logger.info(s"Saved managed display resource edit for ${request.target.targetTgi.display} at ${load.path}")
                   if current() then complete(true)
-                  if current() then SwingUtilities.invokeLater(() => { if current() then refreshAfterSave() })
+                  if current() then SwingUtilities.invokeLater(() =>
+                    try if current() then refreshAfterSave()
+                    catch case NonFatal(error) => failAfterPublication(error, load))
                 case ManagedProjectSaveOutcome.Failed(message) =>
                   if current() then logger.warning(message)
                   fail(message)
+                case ManagedProjectSaveOutcome.PublicationFailed(_, error) => failAfterSave(error, current)
                 case saved if saved.physicallySaved => logger.info(saved.toEither.swap.toOption.get)
                 case _ => ()
             catch
+              case NonFatal(error) if savedLoad.nonEmpty => savedLoad.foreach(failAfterPublication(error, _))
               case error: ExecutionException =>
                 val cause = Option(error.getCause).getOrElse(error)
                 if current() then logger.log(Level.WARNING, "Display edit was not saved", cause)

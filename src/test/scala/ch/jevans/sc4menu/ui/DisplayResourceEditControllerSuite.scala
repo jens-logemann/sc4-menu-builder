@@ -167,6 +167,7 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
         warnings :+= message,
       isOpen = () => windowOpen)
     var allowWarning = false
+    var onRefresh: () => Unit = () => ()
     var windowOpen = true
     var warnings = Vector.empty[String]
     var onCleared: () => Unit = () => ()
@@ -184,7 +185,7 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
     def start(): Unit = SwingDispatch.onEdtAndWait {
       controller.save(DisplayResourceEditRequest(target, DisplayResourceBinding(target.targetTgi),
         Vector(DisplayResourceEdit.Text(DisplayTextField.Name, "Edited"))),
-        saved => { completions :+= saved; afterComplete() }, () => { refreshes += 1 })
+        saved => { completions :+= saved; afterComplete() }, () => { refreshes += 1; onRefresh() })
     }
     def await(): Unit =
       assert(done.await(5, TimeUnit.SECONDS))
@@ -207,6 +208,24 @@ class DisplayResourceEditControllerSuite extends munit.FunSuite:
       assertEquals(ManagedProjectStore.load(f.path), f.session.current.map(_.project).toRight("missing"))
     }
   }
+  for (step, closed) <- Vector("completion" -> false, "refresh" -> false, "refresh" -> true) do
+    test(s"a failure during $step after a saved display edit is reported as saved (closed=$closed)") {
+      saving { f =>
+        val error = IllegalStateException(s"$step failed")
+        val hook = () =>
+          f.hostOpen = false
+          if closed then f.windowOpen = false
+          throw error
+        f.allowWarning = true
+        if step == "refresh" then f.onRefresh = hook else f.afterComplete = hook
+        f.start(); f.await()
+        val message = ManagedSaveFollowUpFailure.message(error)
+        assertEquals(f.completions, Vector(true))
+        assertEquals(f.warnings, Option.when(!closed)(message).toVector)
+        assertEquals(f.status.getText == message, !closed)
+        assert(ManagedProjectStore.load(f.path).toOption.exists(_.changes.nonEmpty))
+      }
+    }
   test("queued display save cannot drain or store after the window closes") {
     saving { f =>
       f.dispatchNow = false

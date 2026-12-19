@@ -73,7 +73,7 @@ Managed removal is semantic and must update durable intent, export sets, preview
 - Removing one entry from an explicit reorder keeps remaining changed order hints.
 - Removal must not force a full plugin/index reload for a small state change.
 - Capture the confirmed project, draft, replacement flag and host before a modal choice. Revalidate that authority after confirmation, around autosave drain and before persistence/adoption.
-- A physically completed save may survive workspace turnover. Retain and report that outcome without publishing stale undo, refresh or warning effects into the replacement workspace. No-op removal must not create a synthetic saved load.
+- A physically completed save may survive workspace turnover. Report it as saved even when a later step fails. Retain that outcome without publishing stale undo, refresh or warning effects into the replacement workspace. No-op removal must not create a synthetic saved load.
 
 Relevant tests:
 

@@ -53,7 +53,8 @@ private[ui] final class ManagedSnapshotReloadSave private (
           if isCurrent && session.isCurrentLoad(load) then onSaved(load)
       case _ =>
         val message = result.toEither.swap.toOption.get
-        logger.warning(s"Snapshot reload aborted because managed project autosave failed: $message")
+        val reason = if result.physicallySaved then "could not be applied" else "failed"
+        logger.warning(s"Snapshot reload aborted because managed project autosave $reason: $message")
         if isCurrent then onFailure(message)
 
   private def rejected(): ManagedProjectSaveOutcome =

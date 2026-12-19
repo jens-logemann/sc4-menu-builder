@@ -213,6 +213,7 @@ final class ManagedProjectAutosaveController(
               inFlightAttempt = None
               settling = true
               var saved = false
+              var onDisk = false // A rejected save needs no retry, but it wrote nothing.
               var retryPrepared = false
               def prepareRetry(): Unit =
                 if !retryPrepared && !closed && saveGeneration == generation then
@@ -226,15 +227,16 @@ final class ManagedProjectAutosaveController(
                       lastPublication = Some(ManagedAutosavePublication(attempt.identity, load))
                     case _ => lastPublication = None
                   saved = !result.retryable
+                  onDisk = result.physicallySaved
                   if !saved then prepareRetry()
-                  handleResult(result.toEither, "Autosaved", () => !closed && closeCompletion.isEmpty && saveGeneration == generation)
+                  handleResult(result, () => !closed && closeCompletion.isEmpty && saveGeneration == generation)
               catch
                 case _: CancellationException =>
                   prepareRetry()
                   logger.fine("Managed project autosave cancelled")
                 case NonFatal(error) =>
                   if !saved then prepareRetry()
-                  reportFailure("Managed project autosave failed", error, () => !closed && closeCompletion.isEmpty && saveGeneration == generation)
+                  reportFailure("Managed project autosave failed", error, () => !closed && closeCompletion.isEmpty && saveGeneration == generation, onDisk)
               finally
                 settling = false
                 if !closed && pendingDraft.nonEmpty then timer.restart()
@@ -257,6 +259,7 @@ final class ManagedProjectAutosaveController(
       val persist = persistence.getOrElse(preparePersistence(value))
       val attempt = SaveAttempt(value, reviewedLocations, generation, persist)
       var saved = false
+      var onDisk = false // A rejected save needs no retry, but it wrote nothing.
       var retryPrepared = false
       def prepareRetry(): Unit =
         if !retryPrepared then
@@ -265,12 +268,13 @@ final class ManagedProjectAutosaveController(
       try
         val result = persist(reviewedLocations)
         saved = !result.retryable
+        onDisk = result.physicallySaved
         if !saved then prepareRetry()
-        handleResult(result.toEither, "Autosaved")
+        handleResult(result)
       catch
         case NonFatal(error) =>
           if !saved then prepareRetry()
-          reportFailure("Managed project autosave failed", error)
+          reportFailure("Managed project autosave failed", error, saved = onDisk)
     }
 
   private def awaitInFlightSave(acceptedGeneration: Long): Unit =
@@ -280,6 +284,7 @@ final class ManagedProjectAutosaveController(
     inFlightAttempt = None
     running.foreach { value =>
       var saved = false
+      var onDisk = false // A rejected save needs no retry, but it wrote nothing.
       var retryPrepared = false
       def prepareRetry(): Unit =
         if !retryPrepared then
@@ -288,15 +293,16 @@ final class ManagedProjectAutosaveController(
       try
         val result = value.get()
         saved = !result.retryable
+        onDisk = result.physicallySaved
         if !saved then prepareRetry()
-        if attempt.nonEmpty then handleResult(result.toEither, "Autosaved")
+        if attempt.nonEmpty then handleResult(result)
       catch
         case _: CancellationException =>
           prepareRetry()
           logger.fine("Managed project autosave cancelled")
         case NonFatal(error) =>
           if !saved then prepareRetry()
-          if attempt.nonEmpty then reportFailure("Managed project autosave failed", error)
+          if attempt.nonEmpty then reportFailure("Managed project autosave failed", error, saved = onDisk)
     }
 
   private def requeue(attempt: SaveAttempt): Unit =
@@ -395,22 +401,24 @@ final class ManagedProjectAutosaveController(
     (left eq right) || ((left.base eq right.base) && left.operations == right.operations)
 
   private def handleResult(
-      result: Either[String, ManagedProjectLoad],
-      verb: String,
+      result: ManagedProjectSaveOutcome,
       mayPublish: () => Boolean = () => true
   ): Unit =
     result match
-      case Right(load) =>
-        logger.info(s"$verb managed project state to ${load.path} with ${load.project.changes.size} changes")
-        if mayPublish() then statusLabel.setText(I18n.text("managedProject.status.autosaved"))
-      case Left(message) =>
-        logger.warning(message)
-        if mayPublish() then statusLabel.setText(I18n.text("managedProject.status.autosaveFailed", message))
+      case ManagedProjectSaveOutcome.Published(load) =>
+        logger.info(s"Autosaved managed project state to ${load.path} with ${load.project.changes.size} changes")
+      case ManagedProjectSaveOutcome.PublicationFailed(load, error) =>
+        logger.log(Level.WARNING, s"Managed project autosave reached ${load.path}, but a later step failed", error)
+      case other => logger.warning(other.toEither.swap.toOption.get)
+    if mayPublish() then statusLabel.setText(ManagedSaveFollowUpFailure.autosaveStatus(result))
 
-  private def reportFailure(message: String, error: Throwable, mayPublish: () => Boolean = () => true): Unit =
-    logger.log(Level.WARNING, message, error)
+  private def reportFailure(message: String, error: Throwable, mayPublish: () => Boolean = () => true,
+      saved: Boolean = false): Unit =
+    logger.log(Level.WARNING, if saved then "Managed project was autosaved, but a later step failed" else message, error)
     onEdt {
-      if mayPublish() then statusLabel.setText(I18n.text("managedProject.status.autosaveFailed", errorMessage(error)))
+      if mayPublish() then statusLabel.setText(
+        if saved then ManagedSaveFollowUpFailure.message(error)
+        else I18n.text("managedProject.status.autosaveFailed", errorMessage(error)))
     }
 
   private def errorMessage(error: Throwable): String =

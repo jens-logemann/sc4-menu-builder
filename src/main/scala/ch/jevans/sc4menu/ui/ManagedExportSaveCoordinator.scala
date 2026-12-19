@@ -6,6 +6,7 @@ import ch.jevans.sc4menu.menu.MenuEditDraft
 import java.nio.file.Path
 import java.util.logging.{Level, Logger}
 import javax.swing.SwingUtilities
+import scala.util.control.NonFatal
 
 /** Captures on EDT, persists in the background, and settles only current host intent on EDT. */
 private[ui] final class ManagedExportSaveCoordinator(
@@ -57,13 +58,21 @@ private[ui] final class ManagedExportSaveCoordinator(
                 result match
                   case ManagedProjectSaveOutcome.Published(load) =>
                     logger.info(s"Saved managed project state to ${load.path} with ${load.project.changes.size} changes")
-                    SwingDispatch.onEdtAndWait {
-                      if isHostCurrent() && session.isCurrentLoad(load) then onAccepted(load)
-                    }
-                    Vector.empty
+                    try
+                      SwingDispatch.onEdtAndWait {
+                        if isHostCurrent() && session.isCurrentLoad(load) then onAccepted(load)
+                      }
+                      Vector.empty
+                    catch
+                      case NonFatal(error) =>
+                        logger.log(Level.WARNING, "Managed project was saved after export, but a later step failed", error)
+                        Vector(ManagedSaveFollowUpFailure.message(error))
                   case ManagedProjectSaveOutcome.PublicationFailed(_, error) =>
                     logger.log(Level.WARNING, "Managed export publication failed after persistence", error)
-                    warning(result.toEither.swap.toOption.get)
+                    ManagedSaveFollowUpFailure.unapplied(result).toVector
+                  case ManagedProjectSaveOutcome.Unpublished(_) =>
+                    logger.warning(result.toEither.swap.toOption.get)
+                    ManagedSaveFollowUpFailure.unapplied(result).toVector
                   case _ => warning(result.toEither.swap.toOption.get)
             finally recover()
 

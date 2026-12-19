@@ -14,6 +14,7 @@ private[ui] object EntryLocationReviewCommands:
   final case class Input[A](snapshot: A, intent: ManagedLocationReviewIntent, targets: Vector[(String, MenuEntryRef)],
       busyMessage: String, successMessage: Int => String, isCurrent: () => Boolean)
   trait View[A]:
+    def isOpen: Boolean
     def currentSnapshot: Option[A]
     def begin(message: String): Option[String] => Unit
     /** The owned Session installation returns its fixed successor lifetime receipt. */
@@ -38,6 +39,11 @@ private[ui] final class EntryLocationReviewCommands[A](session: ManagedProjectSe
         finish(message)
     def hostCurrent(): Boolean = !launchFailed.get() && input.isCurrent()
     def originCurrent(): Boolean = hostCurrent() && session.isLocationReviewSaveOriginCurrent(request)
+    def failAfterSave(error: Throwable, current: () => Boolean): Unit =
+      val message = ManagedSaveFollowUpFailure.message(error)
+      logger.log(Level.WARNING, "Location review was saved, but a later step failed", error)
+      if current() then settle(Some(message))
+      if current() then view.showFailure(message, I18n.text("locationReview.title"))
     val worker = new SwingWorker[ManagedLocationReviewSaveOutcome, Unit]:
       override def doInBackground(): ManagedLocationReviewSaveOutcome =
         if !physical.begin() then
@@ -54,6 +60,7 @@ private[ui] final class EntryLocationReviewCommands[A](session: ManagedProjectSe
 
       override def done(): Unit =
         var current: () => Boolean = () => originCurrent()
+        var savedLoad: Option[ManagedProjectLoad] = None
         def fail(message: String): Unit =
           if current() then settle(Some(I18n.text("locationReview.status.notSaved")))
           if current() then view.showFailure(message, I18n.text("locationReview.title"))
@@ -61,6 +68,7 @@ private[ui] final class EntryLocationReviewCommands[A](session: ManagedProjectSe
           val result = get()
           result.persistence match
             case ManagedProjectSaveOutcome.Published(load) =>
+              savedLoad = Some(load)
               current = () => hostCurrent() && session.isLocationReviewSavePublicationCurrent(request, load)
               if current() then logger.info(s"Saved ${input.targets.size} entry location review marker(s) at ${load.path}")
               if current() then
@@ -75,9 +83,13 @@ private[ui] final class EntryLocationReviewCommands[A](session: ManagedProjectSe
             case ManagedProjectSaveOutcome.Failed(message) =>
               if current() then logger.warning(message)
               fail(message)
+            case ManagedProjectSaveOutcome.PublicationFailed(_, error) => failAfterSave(error, current)
             case saved if saved.physicallySaved => logger.info(saved.toEither.swap.toOption.get)
             case _ => ()
         catch
+          case NonFatal(error) if savedLoad.nonEmpty =>
+            // Adoption may already have moved the captured receipts, so only the window and saved load decide presentation.
+            failAfterSave(error, () => !launchFailed.get() && view.isOpen && savedLoad.exists(session.isCurrentLoad))
           case error: ExecutionException =>
             val cause = Option(error.getCause).getOrElse(error)
             val message = Option(cause.getMessage).getOrElse(cause.getClass.getSimpleName)

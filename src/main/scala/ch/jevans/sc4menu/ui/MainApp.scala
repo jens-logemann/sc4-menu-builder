@@ -449,7 +449,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
   )
   private lazy val managedRestoreBusy = MainWindowBusySlot(message => mainBusy.begin(message))
   private lazy val managedRestore = ManagedProjectRestoreController(
-    managedProjects, () => managedAutosave.cancelPendingAndAwait(), managedRestoreBusy, () => !closeStarted)
+    managedProjects, () => managedAutosave.cancelPendingAndAwait(), managedRestoreBusy, () => !closeStarted, logger)
   private lazy val localeDatRefreshWorker = LocaleDatRefreshWorker(logger, message => mainBusy.begin(message))
   private lazy val backgroundBusySlots =
     Vector(snapshotLoadBusy, treeFilterBusy, treeModelBusy, entryRowsBusy, entryAnalysisBusy, pluginPrewarmBusy)
@@ -1747,19 +1747,21 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
   private def applyPostExportGeneratedOutputRefresh(result: PostExportGeneratedOutputRefreshResult): Unit =
     val value = result.snapshot
     val loadGeneration = workspaceTransitions.advanceGeneration()
-    val stableRowSearchFallback = entryRowSearchIndex.map(_.stableFactsOnly)
-    resetSnapshotDerivedStateForGeneratedOutputDelta()
-    snapshot = Some(value)
-    refreshEntryDisplayStores(value, stableRowSearchFallback)
-    renderSnapshot(value, loadGeneration, startup = false)
-    refreshEntryUiPreservingViewport(
-      refreshTree = false,
-      deferForegroundAllEntryAnalysis = true,
-      suppressAllEntryForegroundAnalysis = true
-    )
-    val message =
-      managedProjects.loadedStatusText(I18n.text("export.status.dbpfExportIndexed"), currentDraft(value))
-    refreshExportPreviewAfterSnapshotLoad(value, message)
+    savedDraftRebuild.refresh {
+      val stableRowSearchFallback = entryRowSearchIndex.map(_.stableFactsOnly)
+      resetSnapshotDerivedStateForGeneratedOutputDelta()
+      snapshot = Some(value)
+      refreshEntryDisplayStores(value, stableRowSearchFallback)
+      renderSnapshot(value, loadGeneration, startup = false)
+      refreshEntryUiPreservingViewport(
+        refreshTree = false,
+        deferForegroundAllEntryAnalysis = true,
+        suppressAllEntryForegroundAnalysis = true
+      )
+      val message =
+        managedProjects.loadedStatusText(I18n.text("export.status.dbpfExportIndexed"), currentDraft(value))
+      refreshExportPreviewAfterSnapshotLoad(value, message)
+    }
 
   private def resetSnapshotDerivedStateForGeneratedOutputDelta(): Unit = workspacePresentationReset.generatedDelta()
 
@@ -3512,6 +3514,7 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
   private lazy val entryLocationReviewCommands = EntryLocationReviewCommands[MenuBuilderSnapshot](managedProjects,
     () => managedAutosave.cancelPendingAndAwait(), entryDraftState,
     new EntryLocationReviewCommands.View[MenuBuilderSnapshot]:
+      def isOpen: Boolean = !closeStarted
       def currentSnapshot: Option[MenuBuilderSnapshot] = snapshot
       def begin(message: String): Option[String] => Unit =
         val operation = mainBusy.begin(message)
@@ -4276,9 +4279,9 @@ private final class MainWindow(initialConfig: AppConfig, firstLaunch: Boolean, o
     withdrawWorkspace = () =>
       snapshot = None
       clearExportPreview(),
-    reload = () =>
+    reload = forcePluginScan =>
       generatedOutputRefreshWorker.retire()
-      loadSnapshotNow(forcePluginScan = false),
+      loadSnapshotNow(forcePluginScan),
     isOpen = () => !closeStarted, logger)
 
   private def rebuildSavedDraft(value: MenuBuilderSnapshot, reloadOnFailure: Boolean = true): MenuEditDraft =

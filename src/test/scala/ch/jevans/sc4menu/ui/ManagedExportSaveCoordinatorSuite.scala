@@ -42,6 +42,24 @@ class ManagedExportSaveCoordinatorSuite extends munit.FunSuite:
     }
   }
 
+  for boundary <- Vector("acceptance", "session") do
+    test(s"an export save that reached the disk is never reported as unsaved ($boundary)") {
+      withFixture { f =>
+        val error = IllegalStateException("acceptance failed")
+        val replacement = ManagedProjectLoad(ManagedMenuProject.empty("replacement"), f.path, false, Vector.empty)
+        if boundary == "acceptance" then f.onAccepted = () => throw error
+        else f.storeHook = () => SwingDispatch.onEdtAndWait(f.session.set(replacement))
+        val warnings = f.prepare()(f.root.resolve("out.dat"))
+        val expected =
+          if boundary == "acceptance" then ManagedSaveFollowUpFailure.message(error)
+          else
+            val saved = ManagedProjectLoad(ManagedMenuProject.empty("saved"), f.path, true, Vector.empty)
+            ManagedSaveFollowUpFailure.unapplied(ch.jevans.sc4menu.managed.ManagedProjectSaveOutcome.Unpublished(saved)).get
+        assertEquals(warnings, Vector(expected))
+        assert(ManagedProjectStore.load(f.path).toOption.exists(_.changes.nonEmpty))
+      }
+    }
+
   test("session replacement after Store suppresses publication and settlement") {
     withFixture { f =>
       val save = f.prepare()
@@ -158,6 +176,7 @@ class ManagedExportSaveCoordinatorSuite extends munit.FunSuite:
     var stores = 0
     var drains = 0
     var accepted = 0
+    var onAccepted: () => Unit = () => ()
     var clockHook: () => Unit = () => ()
     var storeHook: () => Unit = () => ()
     var drainHook: () => Unit = () => ()
@@ -181,7 +200,8 @@ class ManagedExportSaveCoordinatorSuite extends munit.FunSuite:
       onAccepted = load =>
         assert(SwingUtilities.isEventDispatchThread)
         assert(session.current.exists(_ eq load))
-        accepted += 1)
+        accepted += 1
+        onAccepted())
     def prepare(): java.nio.file.Path => Vector[String] = SwingDispatch.onEdtAndWait {
       coordinator.prepare(Some(draft), true, false, () => current)
     }

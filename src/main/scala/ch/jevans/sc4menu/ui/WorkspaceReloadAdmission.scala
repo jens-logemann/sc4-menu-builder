@@ -110,21 +110,29 @@ private[ui] final class WorkspaceReloadAdmission(transitions: WorkspaceTransitio
         override def done(): Unit =
           if launchFailed.get() then finishFailed()
           else
+            var saved = false
             try
-              request.settle(get())(
+              val outcome = get()
+              saved = outcome.physicallySaved
+              request.settle(outcome)(
                 beforeReload = () => operation.finish(I18n.text("managedProject.status.autosaved")),
                 onSaved = _ =>
                   host.clearReplacement()
                   host.loadNow(forcePluginScan),
-                onFailure = message =>
+                onFailure = _ =>
                   if request.isCurrent then host.maintenanceAvailable()
-                  val status = I18n.text("managedProject.status.autosaveFailed", message)
+                  val status = ManagedSaveFollowUpFailure.autosaveStatus(outcome)
                   if request.isCurrent then host.reportFailure(status)
                   if request.isCurrent then operation.finish(status))
             catch
               case NonFatal(error) =>
                 val root = Option(error.getCause).getOrElse(error)
-                logger.log(Level.WARNING, "Snapshot reload aborted because managed project autosave failed", root)
+                logger.log(Level.WARNING, if saved then "Managed project was saved, but the snapshot reload failed"
+                  else "Snapshot reload aborted because managed project autosave failed", root)
+                // The save already cleared the replacement intent, so only the window and fence decide presentation.
+                if saved && host.isOpen && transitions.owns(fence) then
+                  host.maintenanceAvailable()
+                  host.reportFailure(ManagedSaveFollowUpFailure.message(root))
                 if request.isCurrent then host.maintenanceAvailable()
             finally
               transitions.release(fence)

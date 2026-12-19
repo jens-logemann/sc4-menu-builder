@@ -14,10 +14,11 @@ class SavedDraftRebuildSuite extends munit.FunSuite:
     var open = true
     var withdrawals = 0
     var reloads = 0
+    var scans = Vector.empty[Boolean]
     var queued = Vector.empty[Runnable]
     val logger = Logger.getAnonymousLogger()
     logger.setUseParentHandlers(false)
-    val owner = SavedDraftRebuild(state, transitions, () => withdrawals += 1, () => reloads += 1, () => open, logger,
+    val owner = SavedDraftRebuild(state, transitions, () => withdrawals += 1, forced => { reloads += 1; scans :+= forced }, () => open, logger,
       task => queued :+= task)
     def fail(reloadOnFailure: Boolean): Unit =
       val error = IllegalStateException("rebuild failed")
@@ -65,12 +66,34 @@ class SavedDraftRebuildSuite extends munit.FunSuite:
     }
   }
 
+  test("a refresh that fails partway is replaced by one queued reload") {
+    fixture { f =>
+      var installed = 0
+      f.owner.refresh { installed += 1 }
+      assertEquals((installed, f.withdrawals, f.queued.size), (1, 0, 0))
+      f.owner.refresh { throw IllegalStateException("stores failed") }
+      assertEquals(f.state.draft, None)
+      assertEquals((f.withdrawals, f.queued.size), (1, 1))
+      f.queued.foreach(_.run())
+      assertEquals(f.scans, Vector(true))
+    }
+  }
+
+  test("a failed draft rebuild inside a refresh does not reload twice") {
+    fixture { f =>
+      f.owner.refresh { f.owner.run(reloadOnFailure = true)(throw IllegalStateException("rebuild failed")); () }
+      assertEquals((f.withdrawals, f.queued.size), (1, 1))
+      f.queued.foreach(_.run())
+      assertEquals(f.scans, Vector(true))
+    }
+  }
+
   test("the reload waits until the failed command has returned") {
     fixture { f =>
       f.fail(reloadOnFailure = true)
       assertEquals(f.reloads, 0)
       f.queued.foreach(_.run())
-      assertEquals(f.reloads, 1)
+      assertEquals(f.scans, Vector(false))
     }
   }
 
@@ -101,6 +124,9 @@ class SavedDraftRebuildSuite extends munit.FunSuite:
     val missingAfter = write.indexOf("if snapshot.isEmpty then return", confirmation)
     assert(missingBefore >= 0 && missingBefore < confirmation)
     assert(missingAfter > confirmation && missingAfter < write.indexOf("val capturedDraft ="))
+    val apply = main.substring(main.indexOf("private def applyPostExportGeneratedOutputRefresh("))
+    val guarded = apply.indexOf("savedDraftRebuild.refresh {")
+    assert(guarded >= 0 && guarded < apply.indexOf("snapshot = Some(value)"))
     assert(main.contains("def withdrawWorkspace(): Unit = savedDraftRebuild.withdraw()"))
     val delta = main.substring(main.indexOf("private def onExportWritten("))
     val unsaved = delta.indexOf("if draftReplacesManagedSession then")

@@ -43,6 +43,8 @@ class EntryLocationReviewCommandsSuite extends munit.FunSuite:
     var finished = Vector.empty[String]
     var drain: () => Unit = () => ()
     var hostOpen = true
+    var windowOpen = true
+    var rowsHook: () => Unit = () => ()
     var hostHook: () => Unit = () => ()
     var finishHook: () => Unit = () => ()
     var historyHook: () => Unit = () => ()
@@ -64,6 +66,7 @@ class EntryLocationReviewCommandsSuite extends munit.FunSuite:
         case None => if dispatchNow then value.execute()
       if dispatchFailure then throw IllegalStateException("dispatch failed")))
     def phase(name: String): Unit = { require(SwingUtilities.isEventDispatchThread); events.add(name); () }
+    def isOpen: Boolean = windowOpen
     def currentSnapshot: Option[String] = { phase("snapshot"); current }
     def begin(message: String): Option[String] => Unit =
       require(message == "busy")
@@ -84,7 +87,7 @@ class EntryLocationReviewCommandsSuite extends munit.FunSuite:
       previous = value
       phase("history")
       historyHook()
-    def refreshRows(): Unit = { require(!draftState.canUndo); phase("rows") }
+    def refreshRows(): Unit = { require(!draftState.canUndo); phase("rows"); rowsHook() }
     def showFailure(message: String, title: String): Unit =
       require(title.nonEmpty)
       failures :+= message
@@ -141,6 +144,36 @@ class EntryLocationReviewCommandsSuite extends munit.FunSuite:
       assertEquals(f.failures, Vector("refused"))
       assert(f.applied.isEmpty && f.previous.isEmpty && f.draftState.canUndo)
       assertEquals(ManagedProjectStore.load(f.path), Right(f.initial))
+    }
+  }
+  for (step, closed) <- Vector("apply" -> false, "history" -> false, "rows" -> false, "apply" -> true) do
+    test(s"a failure at $step after the review was saved is reported as saved (closed=$closed)") {
+      fixture { f =>
+        val error = IllegalStateException(s"$step failed")
+        val hook = () =>
+          f.hostOpen = false
+          if closed then f.windowOpen = false
+          throw error
+        step match
+          case "apply" => f.applyHook = hook
+          case "history" => f.historyHook = hook
+          case "rows" => f.rowsHook = hook
+        f.start()
+        f.await()
+        val message = ManagedSaveFollowUpFailure.message(error)
+        assertEquals(f.failures, Option.when(!closed)(message).toVector)
+        assertEquals(f.finished, if closed then Vector.empty else if step == "rows" then Vector("success:1") else Vector(message))
+        assertEquals(ManagedProjectStore.load(f.path).map(_.locationReviews.size), Right(1))
+      }
+    }
+  test("a review saved to disk but not published is reported as saved") {
+    fixture { f =>
+      val error = IllegalStateException("publication failed")
+      f.afterStore = () => f.hostHook = () => { f.hostHook = () => (); throw error }
+      f.start()
+      f.await()
+      assertEquals(f.failures, Vector(ManagedSaveFollowUpFailure.message(error)))
+      assertEquals(ManagedProjectStore.load(f.path).map(_.locationReviews.size), Right(1))
     }
   }
   test("thrown background drain reports ExecutionException cause without save or history settlement") {
