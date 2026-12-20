@@ -144,4 +144,4 @@ Stop all builds before recovery. The guard recognizes this repository's `tools/s
 - [Cache strategy](docs/plugin-indexing-cache-strategy.md).
 - [Packaging](docs/packaging-plan.md) and [release checklist](docs/release-smoke-checklist.md).
 
-Optional read-only review lenses for coding agents are described in [AGENTS.md](AGENTS.md#review-lenses). They are contributor aids, not build or application dependencies.
+Optional read-only review lenses for coding agents are described in the [agent guide](docs/agent-guide.md#review-lenses). They are contributor aids, not build or application dependencies.
