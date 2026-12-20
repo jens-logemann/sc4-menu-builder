@@ -54,6 +54,8 @@ Some architecture checks still inspect source text. Keep scheduling guards until
 
 Native Windows runner qualification is still pending: source-preparation and helper checks include symlink and Unix-shell contracts. Packaged Windows smoke, manual desktop interaction and in-game output checks remain separate release gates in the [release checklist](release-smoke-checklist.md). A locally passing clean clone validates the candidate on this machine; hosted CI results become available after an authorized GitHub upload.
 
+`.github/workflows/release.yml` builds release candidates from version tags; see the [release procedure](packaging-plan.md#release-procedure). Only its draft job may write to the repository's releases. It additionally pins [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) and [download-artifact v8.0.2](https://github.com/actions/download-artifact/releases/tag/v8.0.2). Verify runs for branch updates and pull requests, not for tags.
+
 ## Contributor wrapper contracts
 
 Run `python3 tools/tests/test-icon-generator.py`, `python3 tools/tests/test-perf-check.py` and `python3 tools/tests/test-cold-benchmark.py` for disposable temporary-workspace, failure and argument-boundary checks. These invoke copied wrappers and local recording command fixtures; they do not use real game/Plugins data. Real icon generation and sbt performance parsing are qualified separately with copied artwork or generated synthetic data.

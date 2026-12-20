@@ -31,7 +31,7 @@ The output should report Java 25 or newer.
 
 ## 2. Install SC4 Menu Builder
 
-1. Download the release ZIP, named like `SC4 Menu Builder-<version>.zip`.
+1. Download the release ZIP, named like `sc4-menu-builder-<version>.zip`.
 2. Extract the ZIP. It contains a folder named `SC4 Menu Builder`.
 3. Move the extracted `SC4 Menu Builder` folder to a writable location, for example:
    - Windows: `C:\Games\SC4 Menu Builder`

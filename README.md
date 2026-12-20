@@ -2,7 +2,7 @@
 
 SC4 Menu Builder is a non-destructive SimCity 4 menu editor for organizing building, flora, and submenu-button placement through generated Exemplar Patch DAT files.
 
-The project is preparing its first public alpha. It is useful for real plugin organization and testing, but it is still pre-release software: back up your Plugins folder, prefer a copied test profile for first experiments, and report cases where the tool and the game disagree.
+The project is in alpha. It is useful for real plugin organization and testing, but it is still pre-release software: back up your Plugins folder, prefer a copied test profile for first experiments, and report cases where the tool and the game disagree.
 
 ## Alpha Status
 
@@ -100,7 +100,7 @@ The release ZIP is built with:
 SC4_MENU_BUILDER_CREATE_ZIP=1 ./tools/build-fat-jar
 ```
 
-That command runs the sequential headless test suite, builds `dist/sc4-menu-builder.jar`, writes portable launchers, copies the install guide, release notes, project MIT license and third-party notices/licenses, and creates `dist/SC4 Menu Builder-<version>.zip`. The generated launchers set the packaged folder as the app home so config/cache/logs stay beside the JAR. ZIP builds also enforce the exact payload/manifest/version contract and write a SHA-256 sidecar.
+That command runs the sequential headless test suite, builds `dist/sc4-menu-builder.jar`, writes portable launchers, copies the install guide, release notes, project MIT license and third-party notices/licenses, and creates `dist/sc4-menu-builder-<version>.zip`. The generated launchers set the packaged folder as the app home so config/cache/logs stay beside the JAR. ZIP builds also enforce the exact payload/manifest/version contract and write a SHA-256 sidecar. Release candidates are built on GitHub from a version tag; see the [release procedure](docs/packaging-plan.md#release-procedure).
 
 For a local developer launch from source, use:
 

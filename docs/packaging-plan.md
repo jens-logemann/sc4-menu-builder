@@ -31,6 +31,18 @@ SC4_MENU_BUILDER_SKIP_TESTS=1 ./tools/build-fat-jar
 
 Skipping tests is not release qualification. The helper replaces its generated release JAR/ZIP and owned license subtree; retain wanted earlier artifacts elsewhere before rebuilding. It does not package runtime settings, caches, logs or game data.
 
+## Release procedure
+
+`.github/workflows/release.yml` builds the release ZIP. It never publishes: a version tag produces a draft release, and the owner publishes it after testing.
+
+1. Set the version in `app.properties`, the `AppInfo.scala` fallback, `AppInfoSuite`, `AboutDialogSuite`, `README.md` (two places) and `RELEASE_NOTES.md`. Update the release notes; they become the release text. Commit, upload `main` and wait for the Verify workflow to pass.
+2. For a rehearsal, run **Actions > Release candidate > Run workflow**. It builds the ZIP, keeps it as a workflow artifact and shows the release text in the run summary. It skips only the tag check and the creation of the draft.
+3. Tag the commit with `v` plus the version, for example `v0.1.0-alpha.1`, and upload only that tag. The workflow rejects a tag that does not match `app.version` or a commit that is not on `main`. It runs the source overlay check, the full tests, the ZIP build and verification, and the packaging contracts. It then attaches the ZIP and checksum to a draft release, marked as a pre-release when the version contains a hyphen.
+4. Download the ZIP from the draft and complete the [release checklist](release-smoke-checklist.md) with that file.
+5. Publish the draft. If the candidate fails, delete the draft, fix the problem and use a new version and tag; do not move an existing tag.
+
+If only the draft job failed for a temporary reason, rerun that job. It refuses to run when a release or draft already exists for the version; delete an incomplete draft first. A rerun uses the workflow file from the tagged commit, so it cannot pick up a workflow fix. In that case download the run's `release-candidate` artifact and create the draft by hand from those files.
+
 ## Payload and guards
 
 The staged payload contains:

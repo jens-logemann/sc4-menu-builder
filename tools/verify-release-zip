@@ -28,7 +28,7 @@ done
 
 metadata_file="src/main/resources/ch/jevans/sc4menu/app.properties"
 app_version="$(sed -n 's/^app.version=//p' "$metadata_file" | tail -n 1)"
-zip_path="${zip_path:-dist/SC4 Menu Builder-${app_version}.zip}"
+zip_path="${zip_path:-dist/sc4-menu-builder-${app_version}.zip}"
 
 if [[ -z "$app_version" || ! -f "$zip_path" ]]; then
   echo "Cannot verify release ZIP: version metadata or archive is missing." >&2
@@ -36,7 +36,7 @@ if [[ -z "$app_version" || ! -f "$zip_path" ]]; then
 fi
 grep -F "Current release version: \`$app_version\`." README.md >/dev/null
 grep -Fx "# SC4 Menu Builder $app_version Release Notes" RELEASE_NOTES.md >/dev/null
-grep -F "Artifact: \`SC4 Menu Builder-$app_version.zip\`" RELEASE_NOTES.md >/dev/null
+grep -F "Artifact: \`sc4-menu-builder-$app_version.zip\`" RELEASE_NOTES.md >/dev/null
 if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
   echo "Cannot verify a release candidate from a dirty worktree." >&2
   exit 1

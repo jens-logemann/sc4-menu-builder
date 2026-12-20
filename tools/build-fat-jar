@@ -89,7 +89,7 @@ create_release_zip() {
   output_dir_abs="$(cd "$output_dir" && pwd)"
 
   local release_folder_name="SC4 Menu Builder"
-  local release_zip_name="SC4 Menu Builder-${app_version}.zip"
+  local release_zip_name="sc4-menu-builder-${app_version}.zip"
   local zip_path="$output_dir_abs/$release_zip_name"
 
   release_staging_root="$(mktemp -d "${TMPDIR:-/tmp}/sc4-menu-builder-release.XXXXXX")"

@@ -1,12 +1,12 @@
 # SC4 Menu Builder 0.1.0-alpha.1 Release Notes
 
-These notes describe the prepared alpha of SC4 Menu Builder, a non-destructive SimCity 4 menu editor that writes generated Exemplar Patch DAT output instead of modifying original plugin or game files.
+These notes describe the alpha of SC4 Menu Builder, a non-destructive SimCity 4 menu editor that writes generated Exemplar Patch DAT output instead of modifying original plugin or game files.
 
-## Planned distribution
+## Distribution
 
-- Artifact: `SC4 Menu Builder-0.1.0-alpha.1.zip`
+- Artifact: `sc4-menu-builder-0.1.0-alpha.1.zip`
 - Install and first-run guide: [INSTALLATION.md](INSTALLATION.md)
-- Publication and the download location will be announced after candidate qualification.
+- The ZIP and its SHA-256 checksum are attached to the matching release on the project's GitHub page.
 
 ## Requirements
 

@@ -17,7 +17,9 @@ import unittest
 import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
-JAR = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else REPO / "dist/sc4-menu-builder-0.1.0-alpha.1.jar"
+METADATA = REPO / "src/main/resources/ch/jevans/sc4menu/app.properties"
+VERSION = next(line.split("=", 1)[1] for line in METADATA.read_text().splitlines() if line.startswith("app.version="))
+JAR = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else REPO / f"dist/sc4-menu-builder-{VERSION}.jar"
 
 
 def replace_entry(data, name, replacement):
@@ -46,7 +48,7 @@ class PackagingTests(unittest.TestCase):
         shutil.copytree(REPO / "licenses", cls.root / "licenses")
         shutil.copy2(JAR, cls.root / "input.jar")
         wrapper = cls.root / "tools/sbt"
-        wrapper.write_text('#!/bin/bash\nset -eu\nmkdir -p dist\ncp input.jar dist/sc4-menu-builder-0.1.0-alpha.1.jar\n')
+        wrapper.write_text(f'#!/bin/bash\nset -eu\nmkdir -p dist\ncp input.jar dist/sc4-menu-builder-{VERSION}.jar\n')
         wrapper.chmod(0o755)
         subprocess.run(["git", "init", "--quiet", str(cls.root)], check=True)
         (cls.root / ".git/info/exclude").write_text("*\n")
@@ -56,7 +58,7 @@ class PackagingTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=60)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
-        cls.archive = (cls.root / "dist/SC4 Menu Builder-0.1.0-alpha.1.zip").read_bytes()
+        cls.archive = (cls.root / f"dist/sc4-menu-builder-{VERSION}.zip").read_bytes()
 
     @classmethod
     def tearDownClass(cls):

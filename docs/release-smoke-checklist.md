@@ -6,12 +6,7 @@ Qualify the exact package before sharing it. Automated contracts, source constru
 
 - Select a clean reviewed source commit. Confirm retained source, component overlay, documentation, artwork provenance and dependency notices are current.
 - Confirm the intended version in `src/main/resources/ch/jevans/sc4menu/app.properties`.
-- Build with the full sequential headless gate; do not use `SC4_MENU_BUILDER_SKIP_TESTS` for release qualification:
-
-```sh
-SC4_MENU_BUILDER_CREATE_ZIP=1 ./tools/build-fat-jar
-```
-
+- Build the candidate from its version tag as described in the [release procedure](packaging-plan.md#release-procedure). Confirm the Verify workflow passed for the same commit and the Release candidate workflow passed, then download the ZIP and checksum from the draft release. A local ZIP build is only a rehearsal.
 - Confirm the current scdbpf overlay source check and dependency hash/notice verification pass. A previously assembled JAR does not qualify later source edits.
 - Confirm [installation](../INSTALLATION.md) and [release notes](../RELEASE_NOTES.md) match this payload and its limitations.
 
@@ -25,7 +20,7 @@ The expected extracted payload is:
 - `INSTALLATION.md`, `RELEASE_NOTES.md`
 - `icons/sc4-menu-builder-512.png`
 
-Run `./tools/verify-release-zip --write-checksum` with the ZIP path. It checks exact archive membership, version, runtime/application classes, launchers and notice/artwork bytes, then writes a `.zip.sha256` sidecar. Confirm no runtime config, caches, logs, private development records or external SC4 data are packaged.
+The workflow runs `./tools/verify-release-zip --write-checksum`, which checks exact archive membership, version, runtime/application classes, launchers and notice/artwork bytes, then writes the `.zip.sha256` sidecar. Check the download by running `shasum -a 256 -c` on that sidecar in the folder that holds both files. Confirm no runtime config, caches, logs, private development records or external SC4 data are packaged.
 
 Keep the verified ZIP unchanged. Extract a separate copy for launch checks; those checks create runtime state beside the JAR. Later distribution uses the qualified archive and requires the owner's publication decision.
 
@@ -88,4 +83,4 @@ Remove or disable only the generated test output afterward if it is temporary.
 
 Record version, source commit, build/check commands, archive checksum, platforms and each automated/desktop/in-game outcome in maintainer release tracking. Mark unrun checks as pending; record explicit accepted alpha limitations rather than declaring all platforms clear. Hosted CI execution must be verified separately from the workflow file's presence.
 
-Sharing/uploading the package and publishing the repository are separate owner decisions after reviewing this evidence.
+Publishing the draft release and making the repository public are separate owner decisions after reviewing this evidence.
