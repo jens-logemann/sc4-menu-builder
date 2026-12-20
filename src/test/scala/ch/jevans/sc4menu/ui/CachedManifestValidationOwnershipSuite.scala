@@ -8,7 +8,7 @@ import ch.jevans.sc4menu.scan.{PluginScanResult, PluginScanSource}
 import ch.jevans.sc4menu.testing.PluginScannerForTest
 import ch.jevans.sc4menu.workspace.{MenuBuilderSnapshot, PluginMenuMetadataAnalysis, PluginMenuMetadataSource}
 import java.nio.file.{Files, Path}
-import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import java.util.logging.{Handler, Level, LogRecord, Logger}
 import javax.swing.{SwingUtilities, SwingWorker}
@@ -292,15 +292,23 @@ class CachedManifestValidationOwnershipSuite extends munit.FunSuite:
         override def close(): Unit = ()
       )
       val owner = f.controller(Some(f.runPhysical))
+      // The logger failure is meant to escape to the event thread. Capture it so it is asserted, not printed.
+      val uncaught = ConcurrentLinkedQueue[Throwable]()
+      val previousHandler = Thread.getDefaultUncaughtExceptionHandler
+      Thread.setDefaultUncaughtExceptionHandler((_, error) => uncaught.add(error))
       try
         SwingDispatch.onEdtAndWait(owner.startIfNeeded(f.value, 1L))
         await(logged)
         await(f.finished)
         awaitIdle(owner)
+        assertEquals(uncaught.asScala.toVector.map(_.toString),
+          Vector("java.lang.IllegalStateException: terminal logger failed"))
         assertEquals(f.messages.size, 1)
         assert(f.cache.load(f.plugins, true).result.nonEmpty)
         SwingDispatch.onEdtAndWait(require(owner.state == CachedPluginManifestValidationState.Verified))
-      finally SwingDispatch.onEdtAndWait(owner.cancel())
+      finally
+        try SwingDispatch.onEdtAndWait(owner.cancel())
+        finally Thread.setDefaultUncaughtExceptionHandler(previousHandler)
     }
   }
 
